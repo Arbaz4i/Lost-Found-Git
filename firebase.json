@@ -1,0 +1,7 @@
+{
+  "firestore": {
+    "database": "ai-studio-campusconnectlos-7d9ebd3b-3d3f-4b1f-a27f-b7376942c55c",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

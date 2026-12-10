@@ -3,7 +3,6 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
   ArrowRight,
-  Database,
   LogIn,
   LogOut,
   MapPin,
@@ -28,7 +27,6 @@ import {
 } from './types';
 import {
   ensureUserProfile,
-  seedSampleCatalog,
   timestampToMillis,
   updateMatchStatus,
 } from './services/campusService';
@@ -82,7 +80,6 @@ export default function App() {
   });
   const [highContrast, setHighContrast] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [seedingSamples, setSeedingSamples] = useState(false);
 
   const isVerified = Boolean(user && (user.emailVerified || emailVerified));
   const isAdmin = Boolean(
@@ -449,26 +446,6 @@ export default function App() {
       setStatusBanner(
         err instanceof Error ? err.message : 'Account verified, please refresh if features remain locked.'
       );
-    }
-  };
-
-  const handleSeedSamples = async () => {
-    if (!user || !isVerified) {
-      setShowAuthModal(true);
-      return;
-    }
-    setSeedingSamples(true);
-    try {
-      const seeded = await seedSampleCatalog(user, profile);
-      setStatusBanner(
-        seeded
-          ? 'Loaded 5 sample school lost & found items into the campus catalog.'
-          : 'Sample catalog has already been initialized.'
-      );
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : 'Could not load sample campus items.');
-    } finally {
-      setSeedingSamples(false);
     }
   };
 
@@ -989,21 +966,10 @@ export default function App() {
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
                   {items.length === 0
-                    ? 'Post your first lost or found item, or load sample school items to explore automatic matching and pickup codes.'
+                    ? 'Post your first lost or found item to explore automatic matching and pickup codes.'
                     : 'Try clearing your search or changing the status and category filters.'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3">
-                  {items.length === 0 && (
-                    <button
-                      type="button"
-                      disabled={seedingSamples || !isOnline}
-                      onClick={handleSeedSamples}
-                      className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15 disabled:opacity-50"
-                    >
-                      <Database className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>{seedingSamples ? 'Loading Samples...' : 'Load Sample Campus Items'}</span>
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => handleOpenReport('lost')}
