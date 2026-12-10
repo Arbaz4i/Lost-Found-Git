@@ -34,8 +34,9 @@ interface VoiceNavigatorProps {
   onToggleHighContrast: () => void;
   onNavigate: (view: AppView) => void;
   onOpenReport: (type: 'lost' | 'found') => void;
+  onOpenAuth: () => void;
   onSetSearch: (q: string) => void;
-  onSetTypeFilter: (t: 'all' | 'lost' | 'found') => void;
+  onSetTypeFilter: (t: 'all' | 'lost' | 'found' | 'returned') => void;
   onSetCategoryFilter: (cat: 'all' | ItemCategory) => void;
   onReadSummary: () => string;
 }
@@ -48,6 +49,7 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
   onToggleHighContrast,
   onNavigate,
   onOpenReport,
+  onOpenAuth,
   onSetSearch,
   onSetTypeFilter,
   onSetCategoryFilter,
@@ -60,6 +62,7 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
   const [showHelp, setShowHelp] = useState(false);
   const [manualCommand, setManualCommand] = useState('');
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const toggleListeningRef = useRef<() => void>(() => {});
 
   const speechSupported =
     typeof window !== 'undefined' &&
@@ -94,9 +97,21 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
       return;
     }
 
+    if (cmd.includes('help') || cmd.includes('commands')) {
+      setShowHelp(true);
+      speak('Showing available voice commands.');
+      return;
+    }
+
+    if (cmd.includes('sign in') || cmd.includes('log in') || cmd.includes('login')) {
+      onOpenAuth();
+      speak('Opened sign in dialog.');
+      return;
+    }
+
     if (cmd.includes('dark mode') || cmd.includes('light mode') || cmd.includes('theme')) {
       onToggleDarkMode();
-      speak('Switched display theme.');
+      speak(`Switched to ${darkMode ? 'light' : 'dark'} mode.`);
       return;
     }
 
@@ -146,6 +161,13 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
       return;
     }
 
+    if (cmd.includes('show returned') || cmd.includes('filter returned')) {
+      onNavigate('browse');
+      onSetTypeFilter('returned');
+      speak('Filtered catalog to returned items.');
+      return;
+    }
+
     if (cmd.includes('show lost') || cmd.includes('filter lost')) {
       onNavigate('browse');
       onSetTypeFilter('lost');
@@ -170,7 +192,7 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
 
     if (cmd.includes('high contrast') || cmd.includes('contrast')) {
       onToggleHighContrast();
-      speak('Toggled high contrast display mode.');
+      speak(`${highContrast ? 'Disabled' : 'Enabled'} high contrast display mode.`);
       return;
     }
 
@@ -256,11 +278,13 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
     setFeedback('Listening for voice command...');
   };
 
+  toggleListeningRef.current = toggleListening;
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.key.toLowerCase() === 'v') {
         e.preventDefault();
-        toggleListening();
+        toggleListeningRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -268,7 +292,7 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       recognitionRef.current?.stop();
     };
-  });
+  }, []);
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();

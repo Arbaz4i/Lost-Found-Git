@@ -165,6 +165,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleAdminMarkReturned = async (item: CampusItem) => {
+    setErrorMsg(null);
+    try {
+      await markItemReturnedByAdmin(item, user);
+      onStatusBanner(`"${item.title}" marked as returned.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not mark item returned.');
+    }
+  };
+
   const inputCls =
     'w-full px-3 py-2 text-sm bg-white/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500';
 
@@ -344,7 +354,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       x={groupX}
                       y={145 - hLost}
                       width={10}
-                      height={Math.max(2, hLost)}
+                      height={bucket.lost > 0 ? Math.max(4, hLost) : 0}
                       rx={2}
                       fill="#f59e0b"
                     />
@@ -352,7 +362,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       x={groupX + 13}
                       y={145 - hFound}
                       width={10}
-                      height={Math.max(2, hFound)}
+                      height={bucket.found > 0 ? Math.max(4, hFound) : 0}
                       rx={2}
                       fill="#3b82f6"
                     />
@@ -360,7 +370,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       x={groupX + 26}
                       y={145 - hRet}
                       width={10}
-                      height={Math.max(2, hRet)}
+                      height={bucket.returned > 0 ? Math.max(4, hRet) : 0}
                       rx={2}
                       fill="#10b981"
                     />
@@ -615,7 +625,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {item.status !== 'returned' ? (
                       <button
                         type="button"
-                        onClick={() => markItemReturnedByAdmin(item, user)}
+                        onClick={() => handleAdminMarkReturned(item)}
                         className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 font-medium"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />

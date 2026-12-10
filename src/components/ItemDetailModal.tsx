@@ -137,6 +137,18 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
     }
   };
 
+  const handleMatchAction = async (matchId: string, status: 'confirmed' | 'dismissed') => {
+    setErrorMsg(null);
+    try {
+      await updateMatchStatus(matchId, status);
+      onNotifyBanner(
+        status === 'confirmed' ? 'Match confirmed.' : 'Match suggestion dismissed.'
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not update match status.');
+    }
+  };
+
   const statusText =
     item.status === 'returned'
       ? 'Returned to Owner'
@@ -467,14 +479,14 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                             <div className="flex items-center gap-2 pt-1">
                               <button
                                 type="button"
-                                onClick={() => updateMatchStatus(m.id, 'confirmed')}
+                                onClick={() => handleMatchAction(m.id, 'confirmed')}
                                 className="px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 rounded-lg hover:bg-emerald-500/25"
                               >
                                 Confirm Match
                               </button>
                               <button
                                 type="button"
-                                onClick={() => updateMatchStatus(m.id, 'dismissed')}
+                                onClick={() => handleMatchAction(m.id, 'dismissed')}
                                 className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-200/70 dark:bg-white/10 rounded-lg hover:bg-slate-200 dark:hover:bg-white/15"
                               >
                                 Dismiss

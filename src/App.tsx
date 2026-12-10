@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
   ArrowRight,
   Database,
@@ -43,6 +43,7 @@ import { VoiceNavigator } from './components/VoiceNavigator';
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>('browse');
@@ -68,10 +69,10 @@ export default function App() {
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [seedingSamples, setSeedingSamples] = useState(false);
 
-  const isVerified = Boolean(user && user.emailVerified);
+  const isVerified = Boolean(user && (user.emailVerified || emailVerified));
   const isAdmin = Boolean(
-    user &&
-      user.emailVerified &&
+    isVerified &&
+      user &&
       (profile?.role === 'admin' ||
         user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase())
   );
@@ -95,6 +96,7 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
+      setEmailVerified(Boolean(nextUser?.emailVerified));
       if (nextUser) {
         try {
           const loaded = await ensureUserProfile(nextUser);
@@ -104,11 +106,42 @@ export default function App() {
         }
       } else {
         setProfile(null);
+        setActiveView('browse');
       }
       setAuthReady(true);
     });
     return unsub;
   }, []);
+
+  // Live profile listener once verified
+  useEffect(() => {
+    if (!authReady || !user || !isVerified) return;
+    const unsubProfile = onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as UserProfile;
+          const isBootAdmin =
+            user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+          setProfile({
+            ...data,
+            role: isBootAdmin ? 'admin' : data.role,
+          });
+        }
+      },
+      () => {
+        // Ignore transient permission errors before token propagation
+      }
+    );
+    return unsubProfile;
+  }, [authReady, user, isVerified]);
+
+  // Guard admin view if role changes or user is not admin
+  useEffect(() => {
+    if (authReady && activeView === 'admin' && !isAdmin) {
+      setActiveView('browse');
+    }
+  }, [authReady, activeView, isAdmin]);
 
   // Public Campus Items & Announcements listeners
   useEffect(() => {
@@ -308,7 +341,7 @@ export default function App() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [authReady, user, isAdmin]);
+  }, [authReady, user, isVerified, isAdmin]);
 
   const currentSelectedItem = useMemo(() => {
     if (!selectedItem) return null;
@@ -359,8 +392,28 @@ export default function App() {
     setReportModalType(type);
   };
 
+  const handleAuthenticated = async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    try {
+      await current.reload();
+      await current.getIdToken(true);
+      setUser(auth.currentUser);
+      setEmailVerified(Boolean(auth.currentUser?.emailVerified));
+      if (auth.currentUser) {
+        const loaded = await ensureUserProfile(auth.currentUser);
+        setProfile(loaded);
+      }
+      setStatusBanner('Signed in with verified email. Full reporting and claim features enabled.');
+    } catch (err) {
+      setStatusBanner(
+        err instanceof Error ? err.message : 'Account verified, please refresh if features remain locked.'
+      );
+    }
+  };
+
   const handleSeedSamples = async () => {
-    if (!user || !user.emailVerified) {
+    if (!user || !isVerified) {
       setShowAuthModal(true);
       return;
     }
@@ -372,8 +425,23 @@ export default function App() {
           ? 'Loaded 5 sample school lost & found items into the campus catalog.'
           : 'Sample catalog has already been initialized.'
       );
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : 'Could not load sample campus items.');
     } finally {
       setSeedingSamples(false);
+    }
+  };
+
+  const handleUpdateMatch = async (matchId: string, status: 'confirmed' | 'dismissed') => {
+    try {
+      await updateMatchStatus(matchId, status);
+      setStatusBanner(
+        status === 'confirmed'
+          ? 'Match confirmed! Open the item to schedule a pickup.'
+          : 'Match suggestion dismissed.'
+      );
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : 'Could not update match status.');
     }
   };
 
@@ -552,6 +620,7 @@ export default function App() {
             }
           }}
           onOpenReport={(t) => handleOpenReport(t)}
+          onOpenAuth={() => setShowAuthModal(true)}
           onSetSearch={setSearchQuery}
           onSetTypeFilter={(t) => setTypeFilter(t)}
           onSetCategoryFilter={setCategoryFilter}
@@ -569,7 +638,7 @@ export default function App() {
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{isAdmin ? 'Campus Administrator' : 'Student Account'}</span>
-                {!user.emailVerified && (
+                {!isVerified && (
                   <>
                     <span aria-hidden="true">·</span>
                     <button
@@ -1009,14 +1078,14 @@ export default function App() {
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => updateMatchStatus(m.id, 'confirmed')}
+                              onClick={() => handleUpdateMatch(m.id, 'confirmed')}
                               className="px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 rounded-lg"
                             >
                               Confirm Possible Match
                             </button>
                             <button
                               type="button"
-                              onClick={() => updateMatchStatus(m.id, 'dismissed')}
+                              onClick={() => handleUpdateMatch(m.id, 'dismissed')}
                               className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white/70 dark:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-lg"
                             >
                               Not My Item
@@ -1102,6 +1171,7 @@ export default function App() {
               announcements={announcements}
               notifications={notifications}
               profile={profile}
+              onProfileUpdated={setProfile}
               onStatusBanner={setStatusBanner}
             />
           </div>
@@ -1135,9 +1205,7 @@ export default function App() {
           <AuthPanel
             currentUser={user}
             onClose={() => setShowAuthModal(false)}
-            onAuthenticated={() => {
-              setStatusBanner('Signed in with verified email. Full reporting and claim features enabled.');
-            }}
+            onAuthenticated={handleAuthenticated}
           />
         </div>
       )}

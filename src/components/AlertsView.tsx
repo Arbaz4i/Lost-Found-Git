@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bell, Check, Mail, Megaphone } from 'lucide-react';
 import { CampusAnnouncement, NotificationLog, UserProfile } from '../types';
 import { formatTimestamp, markNotificationRead, updateUserPreferences } from '../services/campusService';
@@ -7,6 +7,7 @@ interface AlertsViewProps {
   announcements: CampusAnnouncement[];
   notifications: NotificationLog[];
   profile: UserProfile | null;
+  onProfileUpdated?: (next: UserProfile) => void;
   onStatusBanner: (msg: string) => void;
 }
 
@@ -14,6 +15,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
   announcements,
   notifications,
   profile,
+  onProfileUpdated,
   onStatusBanner,
 }) => {
   const [notifyNewItems, setNotifyNewItems] = useState(profile?.notifyNewItems ?? true);
@@ -22,6 +24,13 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
     profile?.notifyAnnouncements ?? true
   );
   const [savingPrefs, setSavingPrefs] = useState(false);
+
+  useEffect(() => {
+    if (!profile) return;
+    setNotifyNewItems(profile.notifyNewItems);
+    setNotifyMatches(profile.notifyMatches);
+    setNotifyAnnouncements(profile.notifyAnnouncements);
+  }, [profile]);
 
   const handleSavePrefs = async () => {
     if (!profile) return;
@@ -34,7 +43,15 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
         notifyMatches,
         notifyAnnouncements,
       });
+      onProfileUpdated?.({
+        ...profile,
+        notifyNewItems,
+        notifyMatches,
+        notifyAnnouncements,
+      });
       onStatusBanner('Email and alert preferences saved.');
+    } catch (err) {
+      onStatusBanner(err instanceof Error ? err.message : 'Could not save preferences.');
     } finally {
       setSavingPrefs(false);
     }

@@ -5,16 +5,16 @@ import path from 'path';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { GoogleGenAI, Type } from '@google/genai';
-import { createServer as createViteServer } from 'vite';
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '6mb' }));
 
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 const SRC_IMAGES_DIR = path.resolve(process.cwd(), 'src', 'assets', 'images');
+const DIST_IMAGES_DIR = path.resolve(process.cwd(), 'dist', 'src', 'assets', 'images');
 
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -22,6 +22,10 @@ if (!fs.existsSync(UPLOADS_DIR)) {
 
 // Serve uploaded item photos cleanly
 app.use('/api/uploads', express.static(UPLOADS_DIR, { maxAge: '1d' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -38,34 +42,61 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
-function readLocalImageInlinePart(photoUrl?: string): { inlineData: { mimeType: string; data: string } } | null {
+function readLocalImageInlinePart(
+  photoUrl?: string
+): { inlineData: { mimeType: string; data: string } } | null {
   if (!photoUrl || typeof photoUrl !== 'string') return null;
 
-  let baseDir: string | null = null;
+  let candidateDirs: string[] = [];
   let relFile: string | null = null;
 
   if (photoUrl.startsWith('/api/uploads/')) {
-    baseDir = UPLOADS_DIR;
+    candidateDirs = [UPLOADS_DIR];
     relFile = photoUrl.slice('/api/uploads/'.length);
   } else if (photoUrl.startsWith('/src/assets/images/')) {
-    baseDir = SRC_IMAGES_DIR;
+    candidateDirs = [SRC_IMAGES_DIR, DIST_IMAGES_DIR];
     relFile = photoUrl.slice('/src/assets/images/'.length);
   }
 
-  if (!baseDir || !relFile || relFile.includes('..') || !/^[a-zA-Z0-9_.\-]+$/.test(relFile)) {
+  if (
+    candidateDirs.length === 0 ||
+    !relFile ||
+    relFile.includes('..') ||
+    !/^[a-zA-Z0-9_.\-]+$/.test(relFile)
+  ) {
     return null;
   }
 
-  const resolvedPath = path.resolve(baseDir, relFile);
-  if (!resolvedPath.startsWith(baseDir + path.sep) || !fs.existsSync(resolvedPath)) {
-    return null;
+  for (const baseDir of candidateDirs) {
+    const resolvedPath = path.resolve(baseDir, relFile);
+    if (resolvedPath.startsWith(baseDir + path.sep) && fs.existsSync(resolvedPath)) {
+      const ext = path.extname(resolvedPath).toLowerCase();
+      const mimeType =
+        ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      const data = fs.readFileSync(resolvedPath).toString('base64');
+      return { inlineData: { mimeType, data } };
+    }
   }
 
-  const ext = path.extname(resolvedPath).toLowerCase();
-  const mimeType =
-    ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
-  const data = fs.readFileSync(resolvedPath).toString('base64');
-  return { inlineData: { mimeType, data } };
+  return null;
+}
+
+function safeParseJsonArray(rawText: string): Array<{
+  candidateId: string;
+  score: number;
+  reasons: string[];
+}> {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  if (!cleaned) return [];
+  const parsed: unknown = JSON.parse(cleaned);
+  return Array.isArray(parsed)
+    ? (parsed as Array<{ candidateId: string; score: number; reasons: string[] }>)
+    : [];
 }
 
 // Upload photo endpoint (stores resized/validated image on server to keep Firestore docs compact)
@@ -211,17 +242,13 @@ Provide 2 to 4 concise, factual reasons for each match.`,
       },
     });
 
-    const rawText = (response.text ?? '[]').trim();
-    const parsed = JSON.parse(rawText) as Array<{
-      candidateId: string;
-      score: number;
-      reasons: string[];
-    }>;
-
+    const parsed = safeParseJsonArray(response.text ?? '[]');
     const validIds = new Set(limitedCandidates.map((c) => c.id));
     const filtered = parsed
       .filter(
         (m) =>
+          m &&
+          typeof m.candidateId === 'string' &&
           validIds.has(m.candidateId) &&
           typeof m.score === 'number' &&
           m.score >= 45 &&
@@ -246,9 +273,9 @@ Provide 2 to 4 concise, factual reasons for each match.`,
 app.post('/api/notify', async (req, res) => {
   try {
     const { to, subject, text } = req.body as {
-      to?: string[];
-      subject?: string;
-      text?: string;
+      to?: unknown;
+      subject?: unknown;
+      text?: unknown;
     };
 
     if (!Array.isArray(to) || typeof subject !== 'string' || typeof text !== 'string') {
@@ -256,7 +283,10 @@ app.post('/api/notify', async (req, res) => {
     }
 
     const validRecipients = to
-      .filter((addr) => typeof addr === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr.trim()))
+      .filter(
+        (addr): addr is string =>
+          typeof addr === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr.trim())
+      )
       .map((addr) => addr.trim())
       .slice(0, 50);
 
@@ -301,13 +331,15 @@ app.post('/api/notify', async (req, res) => {
     return res.json({
       emailSent: false,
       deliveryChannel: 'inapp_logged',
-      error: error instanceof Error ? error.message : 'SMTP delivery failed; saved to notification log.',
+      error:
+        error instanceof Error ? error.message : 'SMTP delivery failed; saved to notification log.',
     });
   }
 });
 
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

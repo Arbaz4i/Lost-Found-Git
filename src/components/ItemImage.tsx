@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
 import { ItemCategory } from '../types';
 
@@ -16,6 +16,10 @@ export const ItemImage: React.FC<ItemImageProps> = ({
   className = 'w-full h-48 object-cover',
 }) => {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (!src || failed) {
     return (

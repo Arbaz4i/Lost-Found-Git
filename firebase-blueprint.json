@@ -49,6 +49,7 @@
         "visibility": { "type": "string", "enum": ["campus"] },
         "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "activeClaimId": { "type": "string", "maxLength": 128 },
         "matchedItemIds": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

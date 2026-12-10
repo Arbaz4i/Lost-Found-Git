@@ -85,7 +85,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'type', 'title', 'category', 'color', 'brand', 'location',
           'dateOccurred', 'description', 'identifyingDetails', 'photoUrl',
-          'status', 'visibility', 'reporterId', 'reporterName',
+          'status', 'visibility', 'reporterId', 'reporterName', 'activeClaimId',
           'matchedItemIds', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -103,6 +103,7 @@ service cloud.firestore {
         && data.visibility == 'campus'
         && isValidId(data.reporterId)
         && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && (!('activeClaimId' in data) || (data.activeClaimId is string && data.activeClaimId.size() <= 128))
         && data.matchedItemIds is list && data.matchedItemIds.size() <= 10
         && (data.matchedItemIds.size() == 0 || data.matchedItemIds[0] is string)
         && data.createdAt is timestamp
@@ -277,8 +278,9 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (existing().status != 'returned' && isOwner(existing().reporterId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'color', 'brand', 'location', 'dateOccurred', 'description', 'identifyingDetails', 'photoUrl', 'status', 'matchedItemIds', 'updatedAt'])) ||
-          (existing().status in ['open', 'matched'] && incoming().status == 'claim_pending' && incoming().matchedItemIds == existing().matchedItemIds && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          (existing().status != 'returned' && isOwner(existing().reporterId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'color', 'brand', 'location', 'dateOccurred', 'description', 'identifyingDetails', 'photoUrl', 'status', 'activeClaimId', 'matchedItemIds', 'updatedAt'])) ||
+          (existing().status in ['open', 'matched'] && incoming().status == 'claim_pending' && incoming().matchedItemIds == existing().matchedItemIds && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeClaimId', 'updatedAt']) && incoming().activeClaimId is string && isValidId(incoming().activeClaimId) && getAfter(/databases/$(database)/documents/claims/$(incoming().activeClaimId)).data.claimantId == request.auth.uid && getAfter(/databases/$(database)/documents/claims/$(incoming().activeClaimId)).data.itemId == itemId) ||
+          (existing().status == 'claim_pending' && incoming().status == 'open' && incoming().matchedItemIds == existing().matchedItemIds && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeClaimId', 'updatedAt']) && incoming().activeClaimId == '' && ('activeClaimId' in existing()) && existing().activeClaimId is string && isValidId(existing().activeClaimId) && get(/databases/$(database)/documents/claims/$(existing().activeClaimId)).data.claimantId == request.auth.uid && getAfter(/databases/$(database)/documents/claims/$(existing().activeClaimId)).data.status == 'cancelled')
         );
       allow delete: if isValidId(itemId) && (isAdmin() || (isVerifiedUser() && isOwner(existing().reporterId)));
 

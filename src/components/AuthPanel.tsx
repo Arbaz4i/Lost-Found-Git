@@ -62,6 +62,17 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
 
     try {
       if (mode === 'signup') {
+        try {
+          localStorage.setItem(
+            'campusfind_pending_signup',
+            JSON.stringify({
+              displayName: fullName.trim(),
+              gradeOrDept: gradeOrDept.trim(),
+            })
+          );
+        } catch {
+          // Ignore storage errors
+        }
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         if (fullName.trim()) {
           await updateProfile(cred.user, { displayName: fullName.trim() });

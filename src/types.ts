@@ -94,6 +94,7 @@ export interface CampusItem {
   visibility: 'campus';
   reporterId: string;
   reporterName: string;
+  activeClaimId?: string;
   matchedItemIds: string[];
   createdAt?: unknown;
   updatedAt?: unknown;

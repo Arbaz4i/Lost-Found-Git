@@ -169,13 +169,28 @@ export async function ensureUserProfile(
       };
     }
 
+    let pendingMeta: { displayName?: string; gradeOrDept?: string } | undefined;
+    try {
+      const rawPending = localStorage.getItem('campusfind_pending_signup');
+      if (rawPending) {
+        pendingMeta = JSON.parse(rawPending) as { displayName?: string; gradeOrDept?: string };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    const effectiveDisplayName =
+      overrides?.displayName || pendingMeta?.displayName || user.displayName || '';
+    const effectiveGradeOrDept =
+      overrides?.gradeOrDept || pendingMeta?.gradeOrDept || '';
+
     if (!user.emailVerified) {
       return {
         uid: user.uid,
-        displayName: clamp(overrides?.displayName || user.displayName || 'Student', VALIDATION_LIMITS.displayNameMax),
+        displayName: clamp(effectiveDisplayName || 'Student', VALIDATION_LIMITS.displayNameMax),
         email: clamp(user.email || '', VALIDATION_LIMITS.emailMax),
         role: 'student',
-        gradeOrDept: clamp(overrides?.gradeOrDept || '', VALIDATION_LIMITS.gradeOrDeptMax),
+        gradeOrDept: clamp(effectiveGradeOrDept, VALIDATION_LIMITS.gradeOrDeptMax),
         notifyNewItems: true,
         notifyMatches: true,
         notifyAnnouncements: true,
@@ -185,12 +200,12 @@ export async function ensureUserProfile(
     const newProfile = {
       uid: user.uid,
       displayName: clamp(
-        overrides?.displayName || user.displayName || user.email?.split('@')[0] || 'Student',
+        effectiveDisplayName || user.email?.split('@')[0] || 'Student',
         VALIDATION_LIMITS.displayNameMax
       ),
       email: clamp(user.email || '', VALIDATION_LIMITS.emailMax),
       role: isListedAdmin ? ('admin' as const) : ('student' as const),
-      gradeOrDept: clamp(overrides?.gradeOrDept || 'General Campus', VALIDATION_LIMITS.gradeOrDeptMax),
+      gradeOrDept: clamp(effectiveGradeOrDept || 'General Campus', VALIDATION_LIMITS.gradeOrDeptMax),
       notifyNewItems: true,
       notifyMatches: true,
       notifyAnnouncements: true,
@@ -199,6 +214,11 @@ export async function ensureUserProfile(
     };
 
     await setDoc(userRef, newProfile);
+    try {
+      localStorage.removeItem('campusfind_pending_signup');
+    } catch {
+      // Ignore storage errors
+    }
     return newProfile;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
@@ -463,6 +483,12 @@ export async function createPickupClaim(params: {
   user: User;
   profile: UserProfile | null;
 }): Promise<ClaimRequest> {
+  if (params.item.status === 'returned') {
+    throw new Error('This item has already been returned to its owner.');
+  }
+  if (params.item.status === 'claim_pending') {
+    throw new Error('A pickup claim is already scheduled for this item.');
+  }
   const id = makeSafeId('claim');
   const verificationCode = generateVerificationCode();
   const claimantName = clamp(
@@ -494,6 +520,7 @@ export async function createPickupClaim(params: {
     if (params.item.status === 'open' || params.item.status === 'matched') {
       batch.update(doc(db, 'items', params.item.id), {
         status: 'claim_pending',
+        activeClaimId: id,
         updatedAt: serverTimestamp(),
       });
     }
@@ -545,6 +572,7 @@ export async function confirmClaimHandoff(params: {
     });
     batch.update(doc(db, 'items', params.claim.itemId), {
       status: 'returned',
+      activeClaimId: '',
       updatedAt: serverTimestamp(),
     });
     if (params.claim.pairedLostItemId && params.isAdmin) {
@@ -579,6 +607,7 @@ export async function cancelPickupClaim(claim: ClaimRequest, user: User): Promis
     });
     batch.update(doc(db, 'items', claim.itemId), {
       status: 'open',
+      activeClaimId: '',
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
@@ -780,7 +809,7 @@ export async function seedSampleCatalog(user: User, profile: UserProfile | null)
           'Found on the birch desk in Room 204 after Algebra 2 review session.',
         identifyingDetails: 'Screen shows quadratic parabola y=x^2-2x+1 in memory.',
         photoUrl: '/src/assets/images/item_calculator_graphing_1796879567740.jpg',
-        status: 'returned',
+        status: 'open',
         visibility: 'campus',
         reporterId: user.uid,
         reporterName,
@@ -821,6 +850,12 @@ export async function seedSampleCatalog(user: User, profile: UserProfile | null)
       seededAt: serverTimestamp(),
     });
     await batch.commit();
+
+    // Mark sample_calc_04 as returned in a compliant follow-up update so analytics show returned items
+    await updateDoc(doc(db, 'items', 'sample_calc_04'), {
+      status: 'returned',
+      updatedAt: serverTimestamp(),
+    });
     return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'meta/seed');
