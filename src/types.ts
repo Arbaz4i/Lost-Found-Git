@@ -272,6 +272,15 @@ export interface AssistantContextSnapshot {
     pickupSlot: string;
     userRoleInClaim: 'claimant' | 'finder' | 'admin';
   }>;
+  beacons: Array<{
+    id: string;
+    deviceName: string;
+    category: ItemCategory;
+    status: DeviceBeaconStatus;
+    sharingEnabled: boolean;
+    locationLabel?: string;
+    accuracyMeters: number;
+  }>;
   latestAnnouncements: Array<{
     title: string;
     body: string;

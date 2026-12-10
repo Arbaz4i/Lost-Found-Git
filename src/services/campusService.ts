@@ -13,7 +13,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { fetchWithTimeout } from '../utils/network';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -27,6 +27,15 @@ import {
   UserProfile,
   VALIDATION_LIMITS,
 } from '../types';
+
+async function getBearerHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = await auth.currentUser?.getIdToken().catch(() => undefined);
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
 
 function makeSafeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -81,9 +90,10 @@ export async function dispatchEmailNotification(params: {
   text: string;
 }): Promise<{ emailSent: boolean; deliveryChannel: 'email_and_inapp' | 'inapp_logged' }> {
   try {
+    const headers = await getBearerHeaders();
     const res = await fetchWithTimeout('/api/notify', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(params),
       timeoutMs: 8000,
     });
@@ -248,9 +258,10 @@ export async function updateUserPreferences(
 }
 
 export async function uploadItemPhoto(dataUrl: string): Promise<string> {
+  const headers = await getBearerHeaders();
   const res = await fetchWithTimeout('/api/uploads', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ dataUrl }),
     timeoutMs: 18000,
   });
@@ -280,9 +291,10 @@ export async function findAndSaveSmartMatches(params: {
   }
 
   try {
+    const headers = await getBearerHeaders();
     const res = await fetchWithTimeout('/api/match', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         targetItem: {
           id: params.targetItem.id,

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
@@ -34,19 +34,36 @@ import {
   updateMatchStatus,
 } from './services/campusService';
 import { buildAssistantContextSnapshot } from './services/assistantService';
-import { AuthPanel } from './components/AuthPanel';
 import { ItemImage } from './components/ItemImage';
-import { ReportItemModal } from './components/ReportItemModal';
-import { ItemDetailModal } from './components/ItemDetailModal';
-import { ClaimsView } from './components/ClaimsView';
-import { AlertsView } from './components/AlertsView';
-import { AdminDashboard } from './components/AdminDashboard';
-import { LiveLocatorView } from './components/LiveLocatorView';
 import { VoiceNavigator } from './components/VoiceNavigator';
-import { SmartAssistantDrawer } from './components/SmartAssistantDrawer';
 import { useLocalization } from './i18n/localization';
 import { handleTablistKeyDown } from './hooks/useTablistKeyboard';
 import { readLocalCache, writeLocalCache } from './utils/network';
+
+const AuthPanel = lazy(() =>
+  import('./components/AuthPanel').then((m) => ({ default: m.AuthPanel }))
+);
+const ReportItemModal = lazy(() =>
+  import('./components/ReportItemModal').then((m) => ({ default: m.ReportItemModal }))
+);
+const ItemDetailModal = lazy(() =>
+  import('./components/ItemDetailModal').then((m) => ({ default: m.ItemDetailModal }))
+);
+const ClaimsView = lazy(() =>
+  import('./components/ClaimsView').then((m) => ({ default: m.ClaimsView }))
+);
+const AlertsView = lazy(() =>
+  import('./components/AlertsView').then((m) => ({ default: m.AlertsView }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const LiveLocatorView = lazy(() =>
+  import('./components/LiveLocatorView').then((m) => ({ default: m.LiveLocatorView }))
+);
+const SmartAssistantDrawer = lazy(() =>
+  import('./components/SmartAssistantDrawer').then((m) => ({ default: m.SmartAssistantDrawer }))
+);
 
 export default function App() {
   const { t, locale, formatNumber, formatPercent, formatDateISO, translateCategory } = useLocalization();
@@ -461,6 +478,22 @@ export default function App() {
     setReportModalType(type);
   };
 
+  const topMatchScoreByItemId = useMemo(() => {
+    const scoreMap = new Map<string, number>();
+    for (const m of matches) {
+      if (m.status === 'dismissed') continue;
+      const prevLost = scoreMap.get(m.lostItemId);
+      if (prevLost === undefined || m.score > prevLost) {
+        scoreMap.set(m.lostItemId, m.score);
+      }
+      const prevFound = scoreMap.get(m.foundItemId);
+      if (prevFound === undefined || m.score > prevFound) {
+        scoreMap.set(m.foundItemId, m.score);
+      }
+    }
+    return scoreMap;
+  }, [matches]);
+
   const assistantContext = useMemo(
     () =>
       buildAssistantContextSnapshot({
@@ -477,6 +510,7 @@ export default function App() {
         items,
         matches,
         claims,
+        beacons,
         announcements,
       }),
     [
@@ -493,6 +527,7 @@ export default function App() {
       items,
       matches,
       claims,
+      beacons,
       announcements,
     ]
   );
@@ -1150,15 +1185,7 @@ export default function App() {
                 className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
               >
                 {filteredItems.map((item) => {
-                  const itemMatches = matches.filter(
-                    (m) =>
-                      m.status !== 'dismissed' &&
-                      (m.lostItemId === item.id || m.foundItemId === item.id)
-                  );
-                  const topScore =
-                    itemMatches.length > 0
-                      ? Math.max(...itemMatches.map((m) => m.score))
-                      : null;
+                  const topScore = topMatchScoreByItemId.get(item.id) ?? null;
 
                   return (
                     <article
@@ -1405,12 +1432,20 @@ export default function App() {
                 {t.claimsSubheading}
               </p>
             </div>
-            <ClaimsView
-              claims={claims}
-              user={user}
-              isAdmin={isAdmin}
-              onStatusBanner={setStatusBanner}
-            />
+            <Suspense
+              fallback={
+                <div role="status" aria-live="polite" className="liquid-glass rounded-2xl p-6 text-sm text-slate-600 dark:text-slate-300">
+                  Loading pickup claims...
+                </div>
+              }
+            >
+              <ClaimsView
+                claims={claims}
+                user={user}
+                isAdmin={isAdmin}
+                onStatusBanner={setStatusBanner}
+              />
+            </Suspense>
           </section>
         )}
 
@@ -1425,57 +1460,81 @@ export default function App() {
                 {t.alertsSubheading}
               </p>
             </div>
-            <AlertsView
-              announcements={announcements}
-              notifications={notifications}
-              profile={profile}
-              onProfileUpdated={setProfile}
-              onStatusBanner={setStatusBanner}
-            />
+            <Suspense
+              fallback={
+                <div role="status" aria-live="polite" className="liquid-glass rounded-2xl p-6 text-sm text-slate-600 dark:text-slate-300">
+                  Loading notifications and preferences...
+                </div>
+              }
+            >
+              <AlertsView
+                announcements={announcements}
+                notifications={notifications}
+                profile={profile}
+                onProfileUpdated={setProfile}
+                onStatusBanner={setStatusBanner}
+              />
+            </Suspense>
           </section>
         )}
 
         {/* VIEW 1B: LIVE MAP & FIND MY DEVICE */}
         {activeView === 'locator' && (
-          <LiveLocatorView
-            user={user}
-            profile={profile}
-            isVerified={isVerified}
-            items={items}
-            beacons={beacons}
-            focusedItemId={focusedMapItemId}
-            quotaExceeded={gmpQuotaExceeded}
-            isOnline={isOnline}
-            onSelectItem={(it) => setSelectedItem(it)}
-            onRequireAuth={() => setShowAuthModal(true)}
-            onOpenLostReportForBeacon={(beacon) => {
-              handleOpenReport('lost', {
-                type: 'lost',
-                title: beacon.deviceName,
-                category: beacon.category,
-                location: beacon.locationLabel,
-                description: `Lost registered device "${beacon.deviceName}" last pinned at ${beacon.lat.toFixed(5)}, ${beacon.lng.toFixed(5)}.`,
-                lat: beacon.lat,
-                lng: beacon.lng,
-                accuracyMeters: beacon.accuracyMeters,
-              });
-            }}
-            onStatusBanner={setStatusBanner}
-          />
+          <Suspense
+            fallback={
+              <div role="status" aria-live="polite" className="liquid-glass rounded-2xl p-8 text-sm text-slate-600 dark:text-slate-300">
+                Loading Live Map and Find My Device...
+              </div>
+            }
+          >
+            <LiveLocatorView
+              user={user}
+              profile={profile}
+              isVerified={isVerified}
+              items={items}
+              beacons={beacons}
+              focusedItemId={focusedMapItemId}
+              quotaExceeded={gmpQuotaExceeded}
+              isOnline={isOnline}
+              onSelectItem={(it) => setSelectedItem(it)}
+              onRequireAuth={() => setShowAuthModal(true)}
+              onOpenLostReportForBeacon={(beacon) => {
+                handleOpenReport('lost', {
+                  type: 'lost',
+                  title: beacon.deviceName,
+                  category: beacon.category,
+                  location: beacon.locationLabel,
+                  description: `Lost registered device "${beacon.deviceName}" last pinned at ${beacon.lat.toFixed(5)}, ${beacon.lng.toFixed(5)}.`,
+                  lat: beacon.lat,
+                  lng: beacon.lng,
+                  accuracyMeters: beacon.accuracyMeters,
+                });
+              }}
+              onStatusBanner={setStatusBanner}
+            />
+          </Suspense>
         )}
 
         {/* VIEW 5: ADMIN DASHBOARD */}
         {activeView === 'admin' && user && isAdmin && (
-          <AdminDashboard
-            items={items}
-            matches={matches}
-            claims={claims}
-            announcements={announcements}
-            user={user}
-            profile={profile}
-            onSelectItem={setSelectedItem}
-            onStatusBanner={setStatusBanner}
-          />
+          <Suspense
+            fallback={
+              <div role="status" aria-live="polite" className="liquid-glass rounded-2xl p-8 text-sm text-slate-600 dark:text-slate-300">
+                Loading campus analytics...
+              </div>
+            }
+          >
+            <AdminDashboard
+              items={items}
+              matches={matches}
+              claims={claims}
+              announcements={announcements}
+              user={user}
+              profile={profile}
+              onSelectItem={setSelectedItem}
+              onStatusBanner={setStatusBanner}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -1497,86 +1556,94 @@ export default function App() {
             if (e.target === e.currentTarget) setShowAuthModal(false);
           }}
         >
-          <AuthPanel
-            currentUser={user}
-            onClose={() => setShowAuthModal(false)}
-            onAuthenticated={handleAuthenticated}
-          />
+          <Suspense fallback={null}>
+            <AuthPanel
+              currentUser={user}
+              onClose={() => setShowAuthModal(false)}
+              onAuthenticated={handleAuthenticated}
+            />
+          </Suspense>
         </div>
       )}
 
       {/* Report Lost/Found Item Modal */}
       {reportModalType && user && isVerified && (
-        <ReportItemModal
-          initialType={reportModalType}
-          initialDraft={reportDraft}
-          user={user}
-          profile={profile}
-          allItems={items}
-          existingMatches={matches}
-          onClose={() => {
-            setReportModalType(null);
-            setReportDraft(null);
-          }}
-          onSuccess={(item, matchCount, matchError) => {
-            setReportModalType(null);
-            setReportDraft(null);
-            if (matchError) {
-              setStatusBanner(
-                `"${item.title}" posted! Note on automatic matching: ${matchError}`
-              );
-            } else if (matchCount > 0) {
-              setStatusBanner(
-                `"${item.title}" posted and matched with ${matchCount} possible campus item(s)! Check My Items to review.`
-              );
-            } else {
-              setStatusBanner(`"${item.title}" posted to the campus catalog.`);
-            }
-            setSelectedItem(item);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ReportItemModal
+            initialType={reportModalType}
+            initialDraft={reportDraft}
+            user={user}
+            profile={profile}
+            allItems={items}
+            existingMatches={matches}
+            onClose={() => {
+              setReportModalType(null);
+              setReportDraft(null);
+            }}
+            onSuccess={(item, matchCount, matchError) => {
+              setReportModalType(null);
+              setReportDraft(null);
+              if (matchError) {
+                setStatusBanner(
+                  `"${item.title}" posted! Note on automatic matching: ${matchError}`
+                );
+              } else if (matchCount > 0) {
+                setStatusBanner(
+                  `"${item.title}" posted and matched with ${matchCount} possible campus item(s)! Check My Items to review.`
+                );
+              } else {
+                setStatusBanner(`"${item.title}" posted to the campus catalog.`);
+              }
+              setSelectedItem(item);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Item Detail + Smart Match + Claim Flow Modal */}
       {currentSelectedItem && (
-        <ItemDetailModal
-          item={currentSelectedItem}
-          allItems={items}
-          matches={matches}
-          user={user}
-          profile={profile}
-          isAdmin={isAdmin}
-          onClose={() => setSelectedItem(null)}
-          onSelectItem={(other) => setSelectedItem(other)}
-          onRequireAuth={() => {
-            setSelectedItem(null);
-            setShowAuthModal(true);
-          }}
-          onClaimCreated={(claim) => {
-            setSelectedItem(null);
-            setActiveView('claims');
-            setStatusBanner(
-              `Pickup scheduled for "${claim.itemTitle}" (${claim.pickupDate}, ${claim.pickupSlot}). Present verification code ${claim.verificationCode} at handoff.`
-            );
-          }}
-          onNotifyBanner={(msg) => setStatusBanner(msg)}
-          onViewOnLiveMap={(itemId) => {
-            setSelectedItem(null);
-            setFocusedMapItemId(itemId);
-            setActiveView('locator');
-          }}
-        />
+        <Suspense fallback={null}>
+          <ItemDetailModal
+            item={currentSelectedItem}
+            allItems={items}
+            matches={matches}
+            user={user}
+            profile={profile}
+            isAdmin={isAdmin}
+            onClose={() => setSelectedItem(null)}
+            onSelectItem={(other) => setSelectedItem(other)}
+            onRequireAuth={() => {
+              setSelectedItem(null);
+              setShowAuthModal(true);
+            }}
+            onClaimCreated={(claim) => {
+              setSelectedItem(null);
+              setActiveView('claims');
+              setStatusBanner(
+                `Pickup scheduled for "${claim.itemTitle}" (${claim.pickupDate}, ${claim.pickupSlot}). Present verification code ${claim.verificationCode} at handoff.`
+              );
+            }}
+            onNotifyBanner={(msg) => setStatusBanner(msg)}
+            onViewOnLiveMap={(itemId) => {
+              setSelectedItem(null);
+              setFocusedMapItemId(itemId);
+              setActiveView('locator');
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Context-Aware Smart Recovery Assistant Drawer */}
       {assistantOpen && (
-        <SmartAssistantDrawer
-          context={assistantContext}
-          isOnline={isOnline}
-          onClose={() => setAssistantOpen(false)}
-          onExecuteAction={handleAssistantAction}
-          onApplyDraft={handleApplyAssistantDraft}
-        />
+        <Suspense fallback={null}>
+          <SmartAssistantDrawer
+            context={assistantContext}
+            isOnline={isOnline}
+            onClose={() => setAssistantOpen(false)}
+            onExecuteAction={handleAssistantAction}
+            onApplyDraft={handleApplyAssistantDraft}
+          />
+        </Suspense>
       )}
     </div>
   );

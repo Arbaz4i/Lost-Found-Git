@@ -208,7 +208,7 @@ const BeaconMarkerItem: React.FC<{
               <button
                 type="button"
                 onClick={onPlayRing}
-                className="px-2.5 py-1 bg-blue-700 text-white rounded-md font-medium hover:bg-blue-600"
+                className="min-h-[2.75rem] sm:min-h-[2.25rem] px-2.5 py-1 bg-blue-700 text-white rounded-md font-medium hover:bg-blue-600"
               >
                 Ring Device
               </button>
@@ -216,7 +216,7 @@ const BeaconMarkerItem: React.FC<{
                 <button
                   type="button"
                   onClick={onMarkLostReport}
-                  className="px-2.5 py-1 bg-amber-600 text-white rounded-md font-medium hover:bg-amber-500"
+                  className="min-h-[2.75rem] sm:min-h-[2.25rem] px-2.5 py-1 bg-amber-600 text-white rounded-md font-medium hover:bg-amber-500"
                 >
                   Post Lost Report
                 </button>
@@ -275,7 +275,7 @@ const CampusItemMarker: React.FC<{
             <button
               type="button"
               onClick={onInspect}
-              className="px-2.5 py-1 bg-slate-900 text-white rounded-md font-medium hover:bg-slate-800"
+              className="min-h-[2.75rem] sm:min-h-[2.25rem] px-2.5 py-1 bg-slate-900 text-white rounded-md font-medium hover:bg-slate-800"
             >
               Inspect Item Details
             </button>
@@ -798,8 +798,8 @@ export const LiveLocatorView: React.FC<LiveLocatorViewProps> = ({
                         title="Your Current Location"
                         onClick={() => setSelectedPin({ kind: 'user' })}
                       >
-                        <div className="relative flex items-center justify-center">
-                          <span className="absolute w-9 h-9 rounded-full bg-blue-500/30 animate-ping" />
+                        <div className="relative flex items-center justify-center" aria-hidden="true">
+                          <span className="absolute w-9 h-9 rounded-full bg-blue-500/30 animate-ping motion-reduce:animate-none" />
                           <span className="relative w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md" />
                         </div>
                       </AdvancedMarker>
@@ -933,6 +933,7 @@ export const LiveLocatorView: React.FC<LiveLocatorViewProps> = ({
 
             {beaconError && (
               <div
+                id="locator-beacon-error"
                 role="alert"
                 aria-live="assertive"
                 className="p-3 rounded-xl bg-red-500/10 border border-red-600/30 text-xs text-red-900 dark:text-red-200"
@@ -956,6 +957,8 @@ export const LiveLocatorView: React.FC<LiveLocatorViewProps> = ({
                     required
                     minLength={VALIDATION_LIMITS.deviceNameMin}
                     maxLength={VALIDATION_LIMITS.deviceNameMax}
+                    aria-invalid={Boolean(beaconError)}
+                    aria-describedby={beaconError ? 'locator-beacon-error' : undefined}
                     value={deviceName}
                     onChange={(e) => setDeviceName(e.target.value)}
                     placeholder="e.g., MacBook Air, Backpack Tag, Keychain"
@@ -1236,7 +1239,7 @@ export const LiveLocatorView: React.FC<LiveLocatorViewProps> = ({
                       <button
                         type="button"
                         onClick={() => void handlePinItemHere(it)}
-                        className="px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-300 underline shrink-0"
+                        className="min-h-[2.75rem] sm:min-h-[2.25rem] px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 underline shrink-0"
                       >
                         Pin Current GPS
                       </button>

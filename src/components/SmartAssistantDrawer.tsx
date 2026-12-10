@@ -147,6 +147,12 @@ export const SmartAssistantDrawer: React.FC<SmartAssistantDrawerProps> = ({
               <span>{formatNumber(context.suggestedMatches.length)} matches</span>
               <span aria-hidden="true" className="mx-1.5">·</span>
               <span>{formatNumber(context.pendingClaims.length)} pending pickups</span>
+              {context.user.signedIn && (
+                <>
+                  <span aria-hidden="true" className="mx-1.5">·</span>
+                  <span>{formatNumber(context.beacons.length)} devices</span>
+                </>
+              )}
             </p>
           </div>
 
@@ -305,6 +311,7 @@ export const SmartAssistantDrawer: React.FC<SmartAssistantDrawerProps> = ({
           {errorMsg && (
             <div
               role="alert"
+              aria-live="assertive"
               className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-900 dark:text-red-200 wrap-anywhere"
             >
               {errorMsg}

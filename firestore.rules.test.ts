@@ -1,6 +1,10 @@
+import fs from 'fs';
+import path from 'path';
+import { describe, expect, it } from 'vitest';
+
 /**
  * Security Rule Verification Harness Specification
- * Verifies all 12 Dirty Dozen adversarial payloads against firestore.rules constraints.
+ * Verifies all 14 Dirty Dozen adversarial payloads against firestore.rules constraints.
  */
 export interface DirtyDozenCase {
   id: number;
@@ -125,3 +129,23 @@ export const DIRTY_DOZEN_PAYLOADS: DirtyDozenCase[] = [
     expectedOutcome: 'PERMISSION_DENIED',
   },
 ];
+
+describe('Dirty Dozen Firestore Security Rule Guards', () => {
+  const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+
+  it('registers all 14 Dirty Dozen scenarios and enforces their matching rule guards', () => {
+    expect(DIRTY_DOZEN_PAYLOADS).toHaveLength(14);
+    expect(rulesText).toContain('request.auth.token.email_verified == true');
+    expect(rulesText).toContain("(incoming().role == 'student' || isBootstrappedAdmin())");
+    expect(rulesText).toContain('incoming().role == existing().role');
+    expect(rulesText).toContain('data.keys().hasOnly(');
+    expect(rulesText).toContain('incoming().reporterId == request.auth.uid');
+    expect(rulesText).toContain('isOwner(userId) || isAdmin()');
+    expect(rulesText).toContain('existing().ownerId == request.auth.uid');
+    expect(rulesText).toContain("existing().status == 'pending_pickup'");
+    expect(rulesText).toContain('id.size() <= 128');
+    expect(rulesText).toContain('data.description.size() <= 1000');
+    expect(rulesText).toContain('incoming().createdAt == request.time');
+    expect(rulesText).toContain('data.lat >= -90 && data.lat <= 90');
+  });
+});

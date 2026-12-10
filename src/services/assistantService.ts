@@ -1,4 +1,5 @@
 import { User } from 'firebase/auth';
+import { auth } from '../firebase';
 import {
   AppView,
   AssistantContextSnapshot,
@@ -7,6 +8,7 @@ import {
   CampusAnnouncement,
   CampusItem,
   ClaimRequest,
+  DeviceBeacon,
   ItemCategory,
   ItemMatch,
   UserProfile,
@@ -27,6 +29,7 @@ export function buildAssistantContextSnapshot(params: {
   items: CampusItem[];
   matches: ItemMatch[];
   claims: ClaimRequest[];
+  beacons?: DeviceBeacon[];
   announcements: CampusAnnouncement[];
 }): AssistantContextSnapshot {
   const uid = params.user?.uid;
@@ -98,6 +101,15 @@ export function buildAssistantContextSnapshot(params: {
               ? 'finder'
               : 'admin',
       })),
+    beacons: (params.beacons || []).slice(0, 15).map((b) => ({
+      id: b.id,
+      deviceName: b.deviceName,
+      category: b.category,
+      status: b.status,
+      sharingEnabled: b.sharingEnabled,
+      ...(b.locationLabel ? { locationLabel: b.locationLabel } : {}),
+      accuracyMeters: b.accuracyMeters,
+    })),
     latestAnnouncements: params.announcements.slice(0, 3).map((a) => ({
       title: a.title,
       body: a.body,
@@ -116,6 +128,10 @@ export function getContextQuickPrompts(ctx: AssistantContextSnapshot): string[] 
     prompts.push('Why are posting and claims locked on my account?');
     prompts.push('Search found electronics while I verify my email');
   } else {
+    const lostBeacon = ctx.beacons.find((b) => b.status === 'lost');
+    if (lostBeacon) {
+      prompts.push(`Help me track or report my lost ${lostBeacon.deviceName}`);
+    }
     if (ctx.pendingClaims.length > 0) {
       prompts.push('What do I need for my pending pickup?');
     }
@@ -124,6 +140,9 @@ export function getContextQuickPrompts(ctx: AssistantContextSnapshot): string[] 
     }
     if (ctx.user.role === 'admin') {
       prompts.push('Summarize today’s recovery priorities and pending claims');
+    }
+    if (prompts.length < 3 && ctx.beacons.length > 0 && !lostBeacon) {
+      prompts.push('How can I ring or share GPS for my registered devices?');
     }
   }
 
@@ -142,9 +161,15 @@ export async function askRecoveryAssistant(params: {
   history: AssistantMessage[];
   context: AssistantContextSnapshot;
 }): Promise<AssistantResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = await auth.currentUser?.getIdToken().catch(() => undefined);
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   const res = await fetchWithTimeout('/api/assistant', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       message: params.message,
       history: params.history.slice(-8).map((m) => ({
