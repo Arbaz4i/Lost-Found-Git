@@ -21,6 +21,7 @@ import {
   CampusAnnouncement,
   CampusItem,
   ClaimRequest,
+  DeviceBeacon,
   ITEM_CATEGORIES,
   ItemCategory,
   ItemMatch,
@@ -40,6 +41,7 @@ import { ItemDetailModal } from './components/ItemDetailModal';
 import { ClaimsView } from './components/ClaimsView';
 import { AlertsView } from './components/AlertsView';
 import { AdminDashboard } from './components/AdminDashboard';
+import { LiveLocatorView } from './components/LiveLocatorView';
 import { VoiceNavigator } from './components/VoiceNavigator';
 import { SmartAssistantDrawer } from './components/SmartAssistantDrawer';
 import { useLocalization } from './i18n/localization';
@@ -72,6 +74,8 @@ export default function App() {
   );
   const [matches, setMatches] = useState<ItemMatch[]>([]);
   const [claims, setClaims] = useState<ClaimRequest[]>([]);
+  const [beacons, setBeacons] = useState<DeviceBeacon[]>([]);
+  const [focusedMapItemId, setFocusedMapItemId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationLog[]>([]);
   const [announcements, setAnnouncements] = useState<CampusAnnouncement[]>(
     () => readLocalCache<CampusAnnouncement[]>('campusfind_cached_announcements') || []
@@ -86,6 +90,7 @@ export default function App() {
   });
   const [highContrast, setHighContrast] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
   const isVerified = Boolean(user && (user.emailVerified || emailVerified));
   const isAdmin = Boolean(
@@ -114,11 +119,14 @@ export default function App() {
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
+    const onGmpQuota = () => setGmpQuotaExceeded(true);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('gmp-quota-exceeded', onGmpQuota);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('gmp-quota-exceeded', onGmpQuota);
     };
   }, []);
 
@@ -231,12 +239,29 @@ export default function App() {
     if (!authReady || !user) {
       setMatches([]);
       setClaims([]);
+      setBeacons([]);
       setNotifications([]);
       return;
     }
 
     const uid = user.uid;
     const unsubs: Array<() => void> = [];
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'beacons'), where('ownerId', '==', uid), limit(25)),
+        (snap) => {
+          setBeacons(
+            snap.docs
+              .map((d) => d.data() as DeviceBeacon)
+              .sort((a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt))
+          );
+        },
+        () => {
+          // Keep UI clean if beacons fail transiently before email verification
+        }
+      )
+    );
 
     if (isAdmin) {
       unsubs.push(
@@ -500,7 +525,7 @@ export default function App() {
     }
 
     if (action.type === 'navigate' && action.view) {
-      if (action.view !== 'browse' && !user) {
+      if (action.view !== 'browse' && action.view !== 'locator' && !user) {
         setAssistantOpen(false);
         setShowAuthModal(true);
         return;
@@ -575,6 +600,23 @@ export default function App() {
         {t.skipToMain}
       </a>
 
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       {/* Strict 3-Zone Top Bar Contract with Liquid Glass Frost */}
       <header className="sticky top-0 z-30 border-b border-white/70 dark:border-white/15 bg-white/85 dark:bg-slate-950/85 backdrop-blur-xl shadow-[inset_0_-1px_0_0_rgba(15,23,42,0.06)] dark:shadow-[inset_0_-1px_0_0_rgba(255,255,255,0.08)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[4rem] flex items-center justify-between gap-3 sm:gap-6">
@@ -600,6 +642,18 @@ export default function App() {
               }`}
             >
               {t.navBrowse}
+            </button>
+            <button
+              type="button"
+              aria-current={activeView === 'locator' ? 'page' : undefined}
+              onClick={() => setActiveView('locator')}
+              className={`min-h-[2.5rem] py-1 border-b-2 transition-colors leading-snug ${
+                activeView === 'locator'
+                  ? 'border-blue-700 dark:border-blue-400 text-slate-900 dark:text-white font-semibold'
+                  : 'border-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {t.navLocator}
             </button>
             <button
               type="button"
@@ -691,13 +745,13 @@ export default function App() {
           aria-label="Mobile navigation"
           className="md:hidden flex items-center gap-2 px-4 py-1.5 border-t border-slate-200/70 dark:border-white/15 overflow-x-auto text-xs font-medium"
         >
-          {(['browse', 'my-items', 'claims', 'alerts'] as AppView[]).map((viewKey) => (
+          {(['browse', 'locator', 'my-items', 'claims', 'alerts'] as AppView[]).map((viewKey) => (
             <button
               key={viewKey}
               type="button"
               aria-current={activeView === viewKey ? 'page' : undefined}
               onClick={() => {
-                if (viewKey !== 'browse' && !user) setShowAuthModal(true);
+                if (viewKey !== 'browse' && viewKey !== 'locator' && !user) setShowAuthModal(true);
                 else setActiveView(viewKey);
               }}
               className={`min-h-[2.75rem] px-3 whitespace-nowrap shrink-0 rounded-lg ${
@@ -708,11 +762,13 @@ export default function App() {
             >
               {viewKey === 'browse'
                 ? t.navBrowse
-                : viewKey === 'my-items'
-                  ? t.navMyItems
-                  : viewKey === 'claims'
-                    ? t.navClaims
-                    : t.navAlerts}
+                : viewKey === 'locator'
+                  ? t.navLocator
+                  : viewKey === 'my-items'
+                    ? t.navMyItems
+                    : viewKey === 'claims'
+                      ? t.navClaims
+                      : t.navAlerts}
             </button>
           ))}
           {isAdmin && (
@@ -742,7 +798,7 @@ export default function App() {
           highContrast={highContrast}
           onToggleHighContrast={() => setHighContrast((c) => !c)}
           onNavigate={(v) => {
-            if (v !== 'browse' && !user) {
+            if (v !== 'browse' && v !== 'locator' && !user) {
               setShowAuthModal(true);
             } else {
               setActiveView(v);
@@ -1379,6 +1435,35 @@ export default function App() {
           </section>
         )}
 
+        {/* VIEW 1B: LIVE MAP & FIND MY DEVICE */}
+        {activeView === 'locator' && (
+          <LiveLocatorView
+            user={user}
+            profile={profile}
+            isVerified={isVerified}
+            items={items}
+            beacons={beacons}
+            focusedItemId={focusedMapItemId}
+            quotaExceeded={gmpQuotaExceeded}
+            isOnline={isOnline}
+            onSelectItem={(it) => setSelectedItem(it)}
+            onRequireAuth={() => setShowAuthModal(true)}
+            onOpenLostReportForBeacon={(beacon) => {
+              handleOpenReport('lost', {
+                type: 'lost',
+                title: beacon.deviceName,
+                category: beacon.category,
+                location: beacon.locationLabel,
+                description: `Lost registered device "${beacon.deviceName}" last pinned at ${beacon.lat.toFixed(5)}, ${beacon.lng.toFixed(5)}.`,
+                lat: beacon.lat,
+                lng: beacon.lng,
+                accuracyMeters: beacon.accuracyMeters,
+              });
+            }}
+            onStatusBanner={setStatusBanner}
+          />
+        )}
+
         {/* VIEW 5: ADMIN DASHBOARD */}
         {activeView === 'admin' && user && isAdmin && (
           <AdminDashboard
@@ -1475,6 +1560,11 @@ export default function App() {
             );
           }}
           onNotifyBanner={(msg) => setStatusBanner(msg)}
+          onViewOnLiveMap={(itemId) => {
+            setSelectedItem(null);
+            setFocusedMapItemId(itemId);
+            setActiveView('locator');
+          }}
         />
       )}
 

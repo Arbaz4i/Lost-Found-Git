@@ -1,6 +1,6 @@
 {
   "name": "CampusFind",
   "description": "Smart school lost and found portal with automated similarity matching, verified pickup claims, admin analytics, email notifications, and voice navigation.",
-  "requestFramePermissions": ["microphone"],
+  "requestFramePermissions": ["microphone", "geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

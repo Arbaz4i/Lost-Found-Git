@@ -108,4 +108,20 @@ export const DIRTY_DOZEN_PAYLOADS: DirtyDozenCase[] = [
     payload: { createdAt: '2020-01-01T00:00:00Z' },
     expectedOutcome: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Cross-User Device Beacon Read',
+    collection: 'beacons',
+    operation: 'get',
+    payload: { ownerId: 'victim_uid', callerUid: 'attacker_uid' },
+    expectedOutcome: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Out-of-Bounds Beacon Latitude',
+    collection: 'beacons',
+    operation: 'create',
+    payload: { lat: 145.5, lng: -122.0 },
+    expectedOutcome: 'PERMISSION_DENIED',
+  },
 ];

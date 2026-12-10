@@ -86,7 +86,7 @@ service cloud.firestore {
           'id', 'type', 'title', 'category', 'color', 'brand', 'location',
           'dateOccurred', 'description', 'identifyingDetails', 'photoUrl',
           'status', 'visibility', 'reporterId', 'reporterName', 'activeClaimId',
-          'matchedItemIds', 'createdAt', 'updatedAt'
+          'matchedItemIds', 'lat', 'lng', 'accuracyMeters', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.type in ['lost', 'found']
@@ -106,6 +106,38 @@ service cloud.firestore {
         && (!('activeClaimId' in data) || (data.activeClaimId is string && data.activeClaimId.size() <= 128))
         && data.matchedItemIds is list && data.matchedItemIds.size() <= 10
         && (data.matchedItemIds.size() == 0 || data.matchedItemIds[0] is string)
+        && ((!('lat' in data) && !('lng' in data)) || ('lat' in data && 'lng' in data))
+        && (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180))
+        && (!('accuracyMeters' in data) || (data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 50000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceBeacon(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerName', 'deviceName', 'category', 'status',
+          'lat', 'lng', 'accuracyMeters', 'sharingEnabled', 'ringNonce',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'deviceName', 'category', 'status',
+          'lat', 'lng', 'accuracyMeters', 'sharingEnabled', 'ringNonce',
+          'locationLabel', 'linkedItemId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.deviceName is string && data.deviceName.size() >= 2 && data.deviceName.size() <= 80
+        && data.category in ['Electronics', 'Apparel', 'Bags & Books', 'Keys & IDs', 'Bottles & Gear', 'Other']
+        && data.status in ['active', 'lost', 'found']
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 50000
+        && data.sharingEnabled is bool
+        && data.ringNonce is number && data.ringNonce >= 0 && data.ringNonce <= 9999999999999
+        && (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 100))
+        && (!('linkedItemId' in data) || (data.linkedItemId is string && data.linkedItemId.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -278,7 +310,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (existing().status != 'returned' && isOwner(existing().reporterId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'color', 'brand', 'location', 'dateOccurred', 'description', 'identifyingDetails', 'photoUrl', 'status', 'activeClaimId', 'matchedItemIds', 'updatedAt'])) ||
+          (existing().status != 'returned' && isOwner(existing().reporterId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'color', 'brand', 'location', 'dateOccurred', 'description', 'identifyingDetails', 'photoUrl', 'status', 'activeClaimId', 'matchedItemIds', 'lat', 'lng', 'accuracyMeters', 'updatedAt'])) ||
           (existing().status in ['open', 'matched'] && incoming().status == 'claim_pending' && incoming().matchedItemIds == existing().matchedItemIds && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeClaimId', 'updatedAt']) && incoming().activeClaimId is string && isValidId(incoming().activeClaimId) && getAfter(/databases/$(database)/documents/claims/$(incoming().activeClaimId)).data.claimantId == request.auth.uid && getAfter(/databases/$(database)/documents/claims/$(incoming().activeClaimId)).data.itemId == itemId) ||
           (existing().status == 'claim_pending' && incoming().status == 'open' && incoming().matchedItemIds == existing().matchedItemIds && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeClaimId', 'updatedAt']) && incoming().activeClaimId == '' && ('activeClaimId' in existing()) && existing().activeClaimId is string && isValidId(existing().activeClaimId) && get(/databases/$(database)/documents/claims/$(existing().activeClaimId)).data.claimantId == request.auth.uid && getAfter(/databases/$(database)/documents/claims/$(existing().activeClaimId)).data.status == 'cancelled')
         );
@@ -303,6 +335,37 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(itemId) && isValidId(docId) && isAdmin();
       }
+    }
+
+    // Personal Find My Device Beacons (Owner or Admin ONLY, zero contact PII)
+    match /beacons/{beaconId} {
+      allow get: if isValidId(beaconId) && isSignedIn() && (
+        isAdmin() ||
+        existing().ownerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().ownerId == request.auth.uid
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(beaconId)
+        && isValidDeviceBeacon(incoming())
+        && incoming().id == beaconId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(beaconId)
+        && isValidDeviceBeacon(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().ownerId) && incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'category', 'status', 'lat', 'lng', 'accuracyMeters', 'sharingEnabled', 'ringNonce', 'locationLabel', 'linkedItemId', 'updatedAt']))
+        );
+      allow delete: if isValidId(beaconId) && (isAdmin() || (isVerifiedUser() && isOwner(existing().ownerId)));
     }
 
     // Automated Matches

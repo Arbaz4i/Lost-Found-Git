@@ -37,6 +37,7 @@ interface TranslationBundle {
   skipToMain: string;
   brandName: string;
   navBrowse: string;
+  navLocator: string;
   navMyItems: string;
   navClaims: string;
   navAlerts: string;
@@ -104,6 +105,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     skipToMain: 'Skip to main content',
     brandName: 'CampusFind',
     navBrowse: 'Browse',
+    navLocator: 'Live Map',
     navMyItems: 'My Items',
     navClaims: 'Claims',
     navAlerts: 'Alerts',
@@ -184,6 +186,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     skipToMain: 'Saltar al contenido principal',
     brandName: 'CampusFind',
     navBrowse: 'Explorar',
+    navLocator: 'Mapa en Vivo',
     navMyItems: 'Mis Artículos',
     navClaims: 'Reclamos',
     navAlerts: 'Alertas',
@@ -264,6 +267,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     skipToMain: 'Aller au contenu principal',
     brandName: 'CampusFind',
     navBrowse: 'Parcourir',
+    navLocator: 'Carte en Direct',
     navMyItems: 'Mes Objets',
     navClaims: 'Retraits',
     navAlerts: 'Alertes',
@@ -344,6 +348,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     skipToMain: 'Zum Hauptinhalt springen',
     brandName: 'CampusFind',
     navBrowse: 'Durchsuchen',
+    navLocator: 'Live-Karte',
     navMyItems: 'Meine Einträge',
     navClaims: 'Abholungen',
     navAlerts: 'Mitteilungen',
@@ -424,6 +429,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     skipToMain: 'الانتقال إلى المحتوى الرئيسي',
     brandName: 'CampusFind',
     navBrowse: 'تصفح',
+    navLocator: 'الخريطة المباشرة',
     navMyItems: 'مفقوداتي',
     navClaims: 'الاستلام',
     navAlerts: 'التنبيهات',

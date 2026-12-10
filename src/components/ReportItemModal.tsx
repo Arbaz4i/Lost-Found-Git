@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Upload, X } from 'lucide-react';
+import { LocateFixed, MapPin, Upload, X } from 'lucide-react';
 import {
   AssistantDraftReport,
   CAMPUS_LOCATIONS,
@@ -93,11 +93,54 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
   const [photoPreview, setPhotoPreview] = useState<string>('');
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string>('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [gpsCoords, setGpsCoords] = useState<{
+    lat: number;
+    lng: number;
+    accuracyMeters: number;
+  } | null>(() =>
+    typeof initialDraft?.lat === 'number' && typeof initialDraft?.lng === 'number'
+      ? {
+          lat: initialDraft.lat,
+          lng: initialDraft.lng,
+          accuracyMeters: initialDraft.accuracyMeters ?? 15,
+        }
+      : null
+  );
+  const [capturingGps, setCapturingGps] = useState(false);
+  const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
 
   useAccessibleModal(modalRef, onClose);
+
+  const handleCaptureGps = () => {
+    setGpsNotice(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsNotice('Location services are not available in this browser.');
+      return;
+    }
+    setCapturingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+          accuracyMeters: Math.round(pos.coords.accuracy || 0),
+        });
+        setCapturingGps(false);
+      },
+      (err) => {
+        setCapturingGps(false);
+        setGpsNotice(
+          err.code === err.PERMISSION_DENIED
+            ? 'Location permission was denied. You can still post using the campus building dropdown.'
+            : 'Could not lock current GPS coordinates right now.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -163,6 +206,13 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
           description,
           identifyingDetails,
           photoUrl: uploadedPhotoUrl,
+          ...(gpsCoords
+            ? {
+                lat: gpsCoords.lat,
+                lng: gpsCoords.lng,
+                accuracyMeters: gpsCoords.accuracyMeters,
+              }
+            : {}),
         },
         user,
         profile,
@@ -354,6 +404,40 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
                   </option>
                 ))}
               </select>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={capturingGps}
+                  onClick={handleCaptureGps}
+                  className="min-h-[2.25rem] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-800 dark:text-blue-200 bg-blue-500/10 dark:bg-blue-500/20 border border-blue-600/30 rounded-xl hover:bg-blue-500/20 disabled:opacity-50"
+                >
+                  <LocateFixed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {capturingGps
+                      ? 'Detecting GPS...'
+                      : gpsCoords
+                        ? 'Refresh Live GPS Pin'
+                        : 'Attach Live GPS Pin (Optional)'}
+                  </span>
+                </button>
+                {gpsCoords && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-emerald-800 dark:text-emerald-300 font-mono tabular-nums">
+                    <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    {gpsCoords.lat.toFixed(5)}, {gpsCoords.lng.toFixed(5)} (±{gpsCoords.accuracyMeters} m)
+                    <button
+                      type="button"
+                      onClick={() => setGpsCoords(null)}
+                      className="font-sans underline text-slate-600 dark:text-slate-300 ms-1"
+                    >
+                      Clear
+                    </button>
+                  </span>
+                )}
+              </div>
+              {gpsNotice && (
+                <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">{gpsNotice}</p>
+              )}
             </div>
 
             <div className="sm:col-span-2">

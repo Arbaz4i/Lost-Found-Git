@@ -32,6 +32,7 @@ interface ItemDetailModalProps {
   onClaimCreated: (claim: ClaimRequest) => void;
   onRequireAuth: () => void;
   onNotifyBanner: (message: string) => void;
+  onViewOnLiveMap?: (itemId: string) => void;
 }
 
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
@@ -46,6 +47,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onClaimCreated,
   onRequireAuth,
   onNotifyBanner,
+  onViewOnLiveMap,
 }) => {
   const { formatDateISO, formatPercent, getPickupSlotOptions, translateCategory } = useLocalization();
   const slotOptions = getPickupSlotOptions();
@@ -249,9 +251,20 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
-              <MapPin className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
-              <span className="wrap-anywhere">{item.location}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700 dark:text-slate-200">
+              <div className="flex items-center gap-2 min-w-0">
+                <MapPin className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
+                <span className="wrap-anywhere">{item.location}</span>
+              </div>
+              {typeof item.lat === 'number' && typeof item.lng === 'number' && onViewOnLiveMap && (
+                <button
+                  type="button"
+                  onClick={() => onViewOnLiveMap(item.id)}
+                  className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline shrink-0 tabular-nums"
+                >
+                  View on Live Map ({item.lat.toFixed(4)}, {item.lng.toFixed(4)})
+                </button>
+              )}
             </div>
 
             <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed wrap-anywhere">{item.description}</p>

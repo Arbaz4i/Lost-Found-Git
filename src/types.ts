@@ -63,6 +63,8 @@ export const VALIDATION_LIMITS = {
   announcementTitleMax: 120,
   announcementBodyMin: 5,
   announcementBodyMax: 1000,
+  deviceNameMin: 2,
+  deviceNameMax: 80,
 } as const;
 
 export interface UserProfile {
@@ -96,6 +98,29 @@ export interface CampusItem {
   reporterName: string;
   activeClaimId?: string;
   matchedItemIds: string[];
+  lat?: number;
+  lng?: number;
+  accuracyMeters?: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type DeviceBeaconStatus = 'active' | 'lost' | 'found';
+
+export interface DeviceBeacon {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  deviceName: string;
+  category: ItemCategory;
+  status: DeviceBeaconStatus;
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  sharingEnabled: boolean;
+  ringNonce: number;
+  locationLabel?: string;
+  linkedItemId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -159,7 +184,7 @@ export interface CampusAnnouncement {
   createdAt?: unknown;
 }
 
-export type AppView = 'browse' | 'my-items' | 'claims' | 'alerts' | 'admin';
+export type AppView = 'browse' | 'locator' | 'my-items' | 'claims' | 'alerts' | 'admin';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'loxesanimation@gmail.com';
 
@@ -171,6 +196,9 @@ export interface AssistantDraftReport {
   brand?: string;
   location?: string;
   description?: string;
+  lat?: number;
+  lng?: number;
+  accuracyMeters?: number;
 }
 
 export type AssistantActionType =

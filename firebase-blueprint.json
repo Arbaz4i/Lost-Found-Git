@@ -51,10 +51,36 @@
         "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "activeClaimId": { "type": "string", "maxLength": 128 },
         "matchedItemIds": { "type": "array" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "type", "title", "category", "color", "location", "dateOccurred", "description", "status", "visibility", "reporterId", "reporterName", "matchedItemIds", "createdAt", "updatedAt"]
+    },
+    "DeviceBeacon": {
+      "title": "DeviceBeacon",
+      "description": "Owner-scoped Find My Device live location beacon without contact PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "deviceName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["Electronics", "Apparel", "Bags & Books", "Keys & IDs", "Bottles & Gear", "Other"] },
+        "status": { "type": "string", "enum": ["active", "lost", "found"] },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "sharingEnabled": { "type": "boolean" },
+        "ringNonce": { "type": "number" },
+        "locationLabel": { "type": "string", "maxLength": 100 },
+        "linkedItemId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "ownerName", "deviceName", "category", "status", "lat", "lng", "accuracyMeters", "sharingEnabled", "ringNonce", "createdAt", "updatedAt"]
     },
     "ItemPrivateContact": {
       "title": "ItemPrivateContact",
@@ -174,6 +200,10 @@
     "/items/{itemId}/private/{docId}": {
       "schema": { "$ref": "#/entities/ItemPrivateContact" },
       "description": "Restricted PII contact info for item reporters."
+    },
+    "/beacons/{beaconId}": {
+      "schema": { "$ref": "#/entities/DeviceBeacon" },
+      "description": "Owner-restricted Find My Device live location beacons."
     },
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/ItemMatch" },

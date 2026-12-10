@@ -393,6 +393,9 @@ export async function createCampusItem(params: {
     description: string;
     identifyingDetails?: string;
     photoUrl?: string;
+    lat?: number;
+    lng?: number;
+    accuracyMeters?: number;
   };
   user: User;
   profile: UserProfile | null;
@@ -404,6 +407,12 @@ export async function createCampusItem(params: {
     params.profile?.displayName || params.user.displayName || params.user.email?.split('@')[0] || 'Student',
     VALIDATION_LIMITS.displayNameMax
   );
+
+  const hasValidCoords =
+    typeof params.input.lat === 'number' &&
+    Number.isFinite(params.input.lat) &&
+    typeof params.input.lng === 'number' &&
+    Number.isFinite(params.input.lng);
 
   const itemDoc = {
     id,
@@ -420,6 +429,21 @@ export async function createCampusItem(params: {
       : {}),
     ...(params.input.photoUrl?.trim()
       ? { photoUrl: clamp(params.input.photoUrl, VALIDATION_LIMITS.photoUrlMax) }
+      : {}),
+    ...(hasValidCoords
+      ? {
+          lat: Math.min(90, Math.max(-90, Number(params.input.lat!.toFixed(6)))),
+          lng: Math.min(180, Math.max(-180, Number(params.input.lng!.toFixed(6)))),
+          ...(typeof params.input.accuracyMeters === 'number' &&
+          Number.isFinite(params.input.accuracyMeters)
+            ? {
+                accuracyMeters: Math.min(
+                  50000,
+                  Math.max(0, Math.round(params.input.accuracyMeters))
+                ),
+              }
+            : {}),
+        }
       : {}),
     status: 'open' as const,
     visibility: 'campus' as const,
@@ -476,6 +500,24 @@ export async function updateMatchStatus(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
+  }
+}
+
+export async function updateItemCoordinates(params: {
+  itemId: string;
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'items', params.itemId), {
+      lat: Math.min(90, Math.max(-90, Number(params.lat.toFixed(6)))),
+      lng: Math.min(180, Math.max(-180, Number(params.lng.toFixed(6)))),
+      accuracyMeters: Math.min(50000, Math.max(0, Math.round(params.accuracyMeters))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `items/${params.itemId}`);
   }
 }
 

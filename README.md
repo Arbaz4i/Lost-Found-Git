@@ -79,6 +79,7 @@ The backend assistant applies deterministic role/workflow rules alongside `@goog
 ## Features & Accessibility
 
 - **Verified Student & Admin Accounts**: Email/password registration, verification status checks, and bootstrapped admin support (`admins` collection + verified bootstrap email).
+- **Live Map & Find My Device**: Interactive Google Maps view (`@vis.gl/react-google-maps` with `AdvancedMarker` and `Pin`), explicit opt-in live GPS tracking (`navigator.geolocation.watchPosition`), private owner-scoped device beacons (`/beacons/{beaconId}`), multi-session acoustic finder chime, Haversine distance/bearing telemetry, and optional GPS coordinates on lost/found item reports.
 - **Automated Multimodal Matching**: Scores text attributes and uploaded item images (`0–100`) with factual reasons.
 - **Pickup Claims & Verification Codes**: Scheduled campus pickup dates/time slots with 6-character handoff verification codes.
 - **Admin Analytics Dashboard**: Recovery rate metrics, 7-day / 14-day lost-found-returned trend charts, category breakdown, and campus-wide urgent/normal announcements.
@@ -92,7 +93,7 @@ The backend assistant applies deterministic role/workflow rules alongside `@goog
 
 ## Tech Stack
 
-- **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons, Motion
+- **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS v4, `@vis.gl/react-google-maps`, Lucide Icons, Motion
 - **Backend**: Node.js (`>= 20`), Express 4, `@google/genai`, Nodemailer
 - **Database & Auth**: Firebase Authentication & Cloud Firestore
 
@@ -108,8 +109,9 @@ CampusFind uses Cloud Firestore with strict schema validation and zero-trust rol
 | --- | --- |
 | `/users/{userId}` | Verified student/admin profile and email notification preferences |
 | `/admins/{userId}` | Authoritative administrator roster keyed by UID |
-| `/items/{itemId}` | Public campus lost and found item listings (no PII) |
+| `/items/{itemId}` | Public campus lost and found item listings (optional GPS pin, no PII) |
 | `/items/{itemId}/private/{docId}` | Isolated reporter contact email (admin/owner only) |
+| `/beacons/{beaconId}` | Private Find My Device live location beacons (owner/admin only) |
 | `/matches/{matchId}` | Automated similarity matches between lost and found items |
 | `/claims/{claimId}` | Scheduled pickup requests and 6-character handoff verification codes |
 | `/notifications/{notificationId}` | Email and in-app notification logs |
@@ -157,6 +159,7 @@ cp .env.example .env
 | `PORT` | Optional | Server port (defaults to `3000`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Optional | SMTP credentials for outbound notification emails |
 | `VITE_FIREBASE_*` | Optional | Overrides `firebase-applet-config.json` for Firebase Auth/Firestore |
+| `VITE_GOOGLE_MAPS_API_KEY` | Optional (Required for Live Map) | Restricted Google Maps JavaScript API key used by `@vis.gl/react-google-maps` |
 
 ### 3. Run & Verify
 

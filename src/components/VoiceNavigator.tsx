@@ -166,6 +166,17 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
       return;
     }
 
+    if (
+      cmd.includes('live map') ||
+      cmd.includes('find my device') ||
+      cmd.includes('locator') ||
+      cmd.includes('track')
+    ) {
+      onNavigate('locator');
+      speak('Opened Find My Device and live campus map.');
+      return;
+    }
+
     if (cmd.includes('browse') || cmd.includes('home') || cmd.includes('catalog')) {
       onNavigate('browse');
       speak('Opened lost and found catalog.');
@@ -474,7 +485,7 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
         >
           <div>
             <span className="font-semibold text-slate-900 dark:text-slate-100 block">Navigation</span>
-            "Go to browse", "Show my matches", "Open claims", "Open alerts", "Open admin"
+            "Go to browse", "Open live map", "Show my matches", "Open claims", "Open alerts", "Open admin"
           </div>
           <div>
             <span className="font-semibold text-slate-900 dark:text-slate-100 block">Search &amp; Filters</span>

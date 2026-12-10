@@ -391,7 +391,7 @@ const ALLOWED_CATEGORIES = new Set([
   'Other',
 ]);
 
-const ALLOWED_VIEWS = new Set(['browse', 'my-items', 'claims', 'alerts', 'admin']);
+const ALLOWED_VIEWS = new Set(['browse', 'locator', 'my-items', 'claims', 'alerts', 'admin']);
 
 interface AssistantContextInput {
   user?: {
