@@ -162,3 +162,109 @@ export interface CampusAnnouncement {
 export type AppView = 'browse' | 'my-items' | 'claims' | 'alerts' | 'admin';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'loxesanimation@gmail.com';
+
+export interface AssistantDraftReport {
+  type: ItemType;
+  title?: string;
+  category?: ItemCategory;
+  color?: string;
+  brand?: string;
+  location?: string;
+  description?: string;
+}
+
+export type AssistantActionType =
+  | 'filter_catalog'
+  | 'inspect_item'
+  | 'open_report'
+  | 'navigate'
+  | 'open_auth'
+  | 'toggle_theme';
+
+export interface AssistantAction {
+  type: AssistantActionType;
+  label: string;
+  searchQuery?: string;
+  typeFilter?: 'all' | 'lost' | 'found' | 'returned';
+  categoryFilter?: 'all' | ItemCategory;
+  itemId?: string;
+  reportType?: ItemType;
+  view?: AppView;
+}
+
+export interface AssistantContextSnapshot {
+  user: {
+    signedIn: boolean;
+    emailVerified: boolean;
+    role: 'guest' | 'student' | 'admin';
+    displayName: string;
+  };
+  ui: {
+    activeView: AppView;
+    locale: string;
+    darkMode: boolean;
+    currentSearch: string;
+    currentTypeFilter: 'all' | 'lost' | 'found' | 'returned';
+    currentCategoryFilter: 'all' | ItemCategory;
+  };
+  catalogSummary: {
+    totalItems: number;
+    openLost: number;
+    openFound: number;
+    returned: number;
+    myItemsCount: number;
+  };
+  catalogItems: Array<{
+    id: string;
+    type: ItemType;
+    title: string;
+    category: ItemCategory;
+    color: string;
+    brand?: string;
+    location: string;
+    dateOccurred: string;
+    status: ItemStatus;
+    isMine: boolean;
+  }>;
+  suggestedMatches: Array<{
+    id: string;
+    lostItemId: string;
+    foundItemId: string;
+    lostTitle: string;
+    foundTitle: string;
+    score: number;
+    status: 'suggested' | 'confirmed' | 'dismissed';
+  }>;
+  pendingClaims: Array<{
+    id: string;
+    itemId: string;
+    itemTitle: string;
+    pickupLocation: string;
+    pickupDate: string;
+    pickupSlot: string;
+    userRoleInClaim: 'claimant' | 'finder' | 'admin';
+  }>;
+  latestAnnouncements: Array<{
+    title: string;
+    body: string;
+    priority: 'normal' | 'urgent';
+  }>;
+}
+
+export interface AssistantResponse {
+  reply: string;
+  reasoningSummary: string;
+  recommendedActions: AssistantAction[];
+  draftPost?: AssistantDraftReport | null;
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  reasoningSummary?: string;
+  actions?: AssistantAction[];
+  draftPost?: AssistantDraftReport | null;
+  createdAt: number;
+}
+

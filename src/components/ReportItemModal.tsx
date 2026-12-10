@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { Upload, X } from 'lucide-react';
 import {
+  AssistantDraftReport,
   CAMPUS_LOCATIONS,
   CampusItem,
   ITEM_CATEGORIES,
@@ -18,6 +19,7 @@ import { useLocalization } from '../i18n/localization';
 
 interface ReportItemModalProps {
   initialType?: ItemType;
+  initialDraft?: AssistantDraftReport | null;
   user: User;
   profile: UserProfile | null;
   allItems: CampusItem[];
@@ -64,6 +66,7 @@ async function compressImageToDataUrl(file: File): Promise<string> {
 
 export const ReportItemModal: React.FC<ReportItemModalProps> = ({
   initialType = 'lost',
+  initialDraft = null,
   user,
   profile,
   allItems,
@@ -72,14 +75,20 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
   onSuccess,
 }) => {
   const { translateCategory } = useLocalization();
-  const [type, setType] = useState<ItemType>(initialType);
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<ItemCategory>('Electronics');
-  const [color, setColor] = useState('');
-  const [brand, setBrand] = useState('');
-  const [location, setLocation] = useState(CAMPUS_LOCATIONS[0]);
+  const matchedLocation = initialDraft?.location
+    ? CAMPUS_LOCATIONS.find((loc) =>
+        loc.toLowerCase().includes(initialDraft.location!.toLowerCase()) ||
+        initialDraft.location!.toLowerCase().includes(loc.split('—')[0].trim().toLowerCase())
+      ) || CAMPUS_LOCATIONS[0]
+    : CAMPUS_LOCATIONS[0];
+  const [type, setType] = useState<ItemType>(initialDraft?.type || initialType);
+  const [title, setTitle] = useState(initialDraft?.title || '');
+  const [category, setCategory] = useState<ItemCategory>(initialDraft?.category || 'Electronics');
+  const [color, setColor] = useState(initialDraft?.color || '');
+  const [brand, setBrand] = useState(initialDraft?.brand || '');
+  const [location, setLocation] = useState(matchedLocation);
   const [dateOccurred, setDateOccurred] = useState(new Date().toISOString().slice(0, 10));
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(initialDraft?.description || '');
   const [identifyingDetails, setIdentifyingDetails] = useState('');
   const [photoPreview, setPhotoPreview] = useState<string>('');
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string>('');

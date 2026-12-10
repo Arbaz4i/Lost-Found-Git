@@ -15,6 +15,8 @@ import {
 import { auth, db } from './firebase';
 import {
   AppView,
+  AssistantAction,
+  AssistantDraftReport,
   BOOTSTRAPPED_ADMIN_EMAIL,
   CampusAnnouncement,
   CampusItem,
@@ -30,6 +32,7 @@ import {
   timestampToMillis,
   updateMatchStatus,
 } from './services/campusService';
+import { buildAssistantContextSnapshot } from './services/assistantService';
 import { AuthPanel } from './components/AuthPanel';
 import { ItemImage } from './components/ItemImage';
 import { ReportItemModal } from './components/ReportItemModal';
@@ -38,12 +41,13 @@ import { ClaimsView } from './components/ClaimsView';
 import { AlertsView } from './components/AlertsView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { VoiceNavigator } from './components/VoiceNavigator';
+import { SmartAssistantDrawer } from './components/SmartAssistantDrawer';
 import { useLocalization } from './i18n/localization';
 import { handleTablistKeyDown } from './hooks/useTablistKeyboard';
 import { readLocalCache, writeLocalCache } from './utils/network';
 
 export default function App() {
-  const { t, formatNumber, formatPercent, formatDateISO, translateCategory } = useLocalization();
+  const { t, locale, formatNumber, formatPercent, formatDateISO, translateCategory } = useLocalization();
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
@@ -51,7 +55,9 @@ export default function App() {
 
   const [activeView, setActiveView] = useState<AppView>('browse');
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [reportModalType, setReportModalType] = useState<'lost' | 'found' | null>(null);
+  const [reportDraft, setReportDraft] = useState<AssistantDraftReport | null>(null);
   const [selectedItem, setSelectedItem] = useState<CampusItem | null>(null);
 
   const [items, setItems] = useState<CampusItem[]>(
@@ -417,7 +423,7 @@ export default function App() {
     return { activeLost, activeFound, returned, activeMatches };
   }, [items, matches]);
 
-  const handleOpenReport = (type: 'lost' | 'found') => {
+  const handleOpenReport = (type: 'lost' | 'found', draft: AssistantDraftReport | null = null) => {
     if (!isOnline) {
       setStatusBanner(t.offlineNotice);
       return;
@@ -426,7 +432,102 @@ export default function App() {
       setShowAuthModal(true);
       return;
     }
+    setReportDraft(draft);
     setReportModalType(type);
+  };
+
+  const assistantContext = useMemo(
+    () =>
+      buildAssistantContextSnapshot({
+        user,
+        isVerified,
+        isAdmin,
+        profile,
+        activeView,
+        locale,
+        darkMode,
+        searchQuery,
+        typeFilter,
+        categoryFilter,
+        items,
+        matches,
+        claims,
+        announcements,
+      }),
+    [
+      user,
+      isVerified,
+      isAdmin,
+      profile,
+      activeView,
+      locale,
+      darkMode,
+      searchQuery,
+      typeFilter,
+      categoryFilter,
+      items,
+      matches,
+      claims,
+      announcements,
+    ]
+  );
+
+  const handleAssistantAction = (action: AssistantAction) => {
+    if (action.type === 'filter_catalog') {
+      if (action.searchQuery !== undefined) setSearchQuery(action.searchQuery);
+      if (action.typeFilter) setTypeFilter(action.typeFilter);
+      if (action.categoryFilter) setCategoryFilter(action.categoryFilter);
+      setActiveView('browse');
+      setAssistantOpen(false);
+      return;
+    }
+
+    if (action.type === 'inspect_item' && action.itemId) {
+      const target = items.find((i) => i.id === action.itemId);
+      if (target) {
+        setSelectedItem(target);
+        setAssistantOpen(false);
+      } else {
+        setStatusBanner('That item is no longer in the active catalog.');
+      }
+      return;
+    }
+
+    if (action.type === 'open_report') {
+      setAssistantOpen(false);
+      handleOpenReport(action.reportType || 'lost');
+      return;
+    }
+
+    if (action.type === 'navigate' && action.view) {
+      if (action.view !== 'browse' && !user) {
+        setAssistantOpen(false);
+        setShowAuthModal(true);
+        return;
+      }
+      if (action.view === 'admin' && !isAdmin) {
+        setStatusBanner('Admin analytics are restricted to campus administrators.');
+        return;
+      }
+      setActiveView(action.view);
+      setAssistantOpen(false);
+      return;
+    }
+
+    if (action.type === 'open_auth') {
+      setAssistantOpen(false);
+      setShowAuthModal(true);
+      return;
+    }
+
+    if (action.type === 'toggle_theme') {
+      setDarkMode((d) => !d);
+    }
+  };
+
+  const handleApplyAssistantDraft = (draft: AssistantDraftReport) => {
+    setAssistantOpen(false);
+    handleOpenReport(draft.type, draft);
   };
 
   const handleAuthenticated = async () => {
@@ -685,6 +786,14 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setAssistantOpen(true)}
+              className="min-h-[2.75rem] sm:min-h-[2.25rem] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-blue-800 dark:text-blue-200 bg-blue-500/10 dark:bg-blue-500/20 border border-blue-600/30 dark:border-blue-400/30 rounded-xl hover:bg-blue-500/20 transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{t.assistantLabel}</span>
+            </button>
             {isVerified && (
               <button
                 type="button"
@@ -1315,13 +1424,18 @@ export default function App() {
       {reportModalType && user && isVerified && (
         <ReportItemModal
           initialType={reportModalType}
+          initialDraft={reportDraft}
           user={user}
           profile={profile}
           allItems={items}
           existingMatches={matches}
-          onClose={() => setReportModalType(null)}
+          onClose={() => {
+            setReportModalType(null);
+            setReportDraft(null);
+          }}
           onSuccess={(item, matchCount, matchError) => {
             setReportModalType(null);
+            setReportDraft(null);
             if (matchError) {
               setStatusBanner(
                 `"${item.title}" posted! Note on automatic matching: ${matchError}`
@@ -1361,6 +1475,17 @@ export default function App() {
             );
           }}
           onNotifyBanner={(msg) => setStatusBanner(msg)}
+        />
+      )}
+
+      {/* Context-Aware Smart Recovery Assistant Drawer */}
+      {assistantOpen && (
+        <SmartAssistantDrawer
+          context={assistantContext}
+          isOnline={isOnline}
+          onClose={() => setAssistantOpen(false)}
+          onExecuteAction={handleAssistantAction}
+          onApplyDraft={handleApplyAssistantDraft}
         />
       )}
     </div>

@@ -94,6 +94,7 @@ interface TranslationBundle {
   alertsSubheading: string;
   footerBrand: string;
   footerHours: string;
+  assistantLabel: string;
   pickupSlots: Record<string, string>;
   categories: Record<ItemCategory, string>;
 }
@@ -162,6 +163,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     alertsSubheading: 'View email alerts for new items, possible matches, pickup updates, and school notices.',
     footerBrand: 'CampusFind — School Lost & Found Portal',
     footerHours: 'Main Office Pickup Hours: Monday–Friday · Voice Shortcut: Alt + V',
+    assistantLabel: 'Recovery Assistant',
     pickupSlots: {
       morning: 'Morning Homeroom',
       break: 'Mid-Morning Break',
@@ -241,6 +243,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     alertsSubheading: 'Consulta avisos por correo sobre artículos nuevos, coincidencias y comunicados escolares.',
     footerBrand: 'CampusFind — Portal Escolar de Objetos Perdidos',
     footerHours: 'Horario de Oficina: Lunes–Viernes · Atajo de Voz: Alt + V',
+    assistantLabel: 'Asistente',
     pickupSlots: {
       morning: 'Primera Hora',
       break: 'Descanso de Mañana',
@@ -320,6 +323,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     alertsSubheading: 'Consultez les notifications par e-mail et les annonces de l’établissement.',
     footerBrand: 'CampusFind — Portail des Objets Trouvés',
     footerHours: 'Horaires du Bureau : Lundi–Vendredi · Raccourci Vocal : Alt + V',
+    assistantLabel: 'Assistant',
     pickupSlots: {
       morning: 'Accueil du Matin',
       break: 'Pause du Matin',
@@ -399,6 +403,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     alertsSubheading: 'Übersicht über E-Mail-Benachrichtigungen, Treffer und Schulmitteilungen.',
     footerBrand: 'CampusFind — Schul-Fundbüro-Portal',
     footerHours: 'Bürozeiten: Montag–Freitag · Tastenkürzel Sprache: Alt + V',
+    assistantLabel: 'Assistent',
     pickupSlots: {
       morning: 'Morgenbetreuung',
       break: 'Vormittagspause',
@@ -478,6 +483,7 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationBundle> = {
     alertsSubheading: 'راجع إشعارات البريد الإلكتروني للمفقودات الجديدة والمطابقات وإعلانات المدرسة.',
     footerBrand: 'CampusFind — بوابة المفقودات والمعثورات المدرسية',
     footerHours: 'ساعات التسليم بالمكتب الرئيسي: الإثنين–الجمعة · اختصار الصوت: Alt + V',
+    assistantLabel: 'المساعد الذكي',
     pickupSlots: {
       morning: 'الطابور الصباحي',
       break: 'الاستراحة الصباحية',
