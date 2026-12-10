@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { fetchWithTimeout } from '../utils/network';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   CampusAnnouncement,
@@ -45,19 +46,21 @@ function clamp(value: string, max: number): string {
   return value.trim().slice(0, max);
 }
 
-export function formatTimestamp(ts: unknown): string {
+export function formatTimestamp(ts: unknown, intlLocale?: string): string {
   if (!ts) return 'Just now';
-  if (typeof ts === 'string') return ts;
+  const formatter = new Intl.DateTimeFormat(intlLocale || undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  if (typeof ts === 'string') {
+    const parsed = new Date(ts);
+    return Number.isNaN(parsed.getTime()) ? ts : formatter.format(parsed);
+  }
   if (typeof ts === 'object' && ts !== null && 'toDate' in ts) {
     const d = (ts as { toDate: () => Date }).toDate();
-    return d.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
+    return formatter.format(d);
   }
-  return 'Recent';
+  return '';
 }
 
 export function timestampToMillis(ts: unknown): number {
@@ -78,10 +81,11 @@ export async function dispatchEmailNotification(params: {
   text: string;
 }): Promise<{ emailSent: boolean; deliveryChannel: 'email_and_inapp' | 'inapp_logged' }> {
   try {
-    const res = await fetch('/api/notify', {
+    const res = await fetchWithTimeout('/api/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
+      timeoutMs: 8000,
     });
     if (!res.ok) {
       return { emailSent: false, deliveryChannel: 'inapp_logged' };
@@ -244,10 +248,11 @@ export async function updateUserPreferences(
 }
 
 export async function uploadItemPhoto(dataUrl: string): Promise<string> {
-  const res = await fetch('/api/uploads', {
+  const res = await fetchWithTimeout('/api/uploads', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dataUrl }),
+    timeoutMs: 18000,
   });
   const data = (await res.json()) as { photoUrl?: string; error?: string };
   if (!res.ok || !data.photoUrl) {
@@ -275,7 +280,7 @@ export async function findAndSaveSmartMatches(params: {
   }
 
   try {
-    const res = await fetch('/api/match', {
+    const res = await fetchWithTimeout('/api/match', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -304,6 +309,7 @@ export async function findAndSaveSmartMatches(params: {
           photoUrl: c.photoUrl || '',
         })),
       }),
+      timeoutMs: 25000,
     });
 
     const data = (await res.json()) as {

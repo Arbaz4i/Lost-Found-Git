@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Contrast, HelpCircle, Mic, MicOff, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
+import { Contrast, Globe, HelpCircle, Mic, MicOff, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { AppView, ItemCategory, ITEM_CATEGORIES } from '../types';
+import { SUPPORTED_LOCALES, SupportedLocale, useLocalization } from '../i18n/localization';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -55,14 +56,19 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
   onSetCategoryFilter,
   onReadSummary,
 }) => {
+  const { locale, intlLocale, setLocale, t } = useLocalization();
   const [listening, setListening] = useState(false);
   const [speakBack, setSpeakBack] = useState(true);
   const [transcript, setTranscript] = useState('');
-  const [feedback, setFeedback] = useState('Voice commands ready (Alt + V).');
+  const [feedback, setFeedback] = useState(t.voiceReady);
   const [showHelp, setShowHelp] = useState(false);
   const [manualCommand, setManualCommand] = useState('');
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const toggleListeningRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    setFeedback(t.voiceReady);
+  }, [t.voiceReady]);
 
   const speechSupported =
     typeof window !== 'undefined' &&
@@ -79,10 +85,11 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
     try {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1.02;
+      utterance.lang = intlLocale;
+      utterance.rate = 1.0;
       window.speechSynthesis.speak(utterance);
     } catch {
-      // Ignore speech synthesis failures
+      // Ignore speech synthesis failures on restricted devices
     }
   };
 
@@ -90,8 +97,12 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
     const cmd = raw.trim().toLowerCase();
     if (!cmd) return;
 
-    if (cmd.includes('stop listening') || cmd === 'stop voice') {
-      recognitionRef.current?.stop();
+    if (cmd.includes('stop listening') || cmd === 'stop voice' || cmd === 'stop') {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors
+      }
       setListening(false);
       speak('Voice navigation stopped.');
       return;
@@ -132,7 +143,7 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
         onNavigate('admin');
         speak('Opened admin analytics dashboard.');
       } else {
-        speak('Admin dashboard is restricted to administrator accounts.');
+        speak('Admin dashboard is only available for school administrators.');
       }
       return;
     }
@@ -145,19 +156,19 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
 
     if (cmd.includes('alert') || cmd.includes('notification') || cmd.includes('announcement')) {
       onNavigate('alerts');
-      speak('Opened notifications and campus announcements.');
+      speak('Opened notifications and school notices.');
       return;
     }
 
     if (cmd.includes('my item') || cmd.includes('match')) {
       onNavigate('my-items');
-      speak('Opened your posted items and smart matches.');
+      speak('Opened your posted items and suggested matches.');
       return;
     }
 
     if (cmd.includes('browse') || cmd.includes('home') || cmd.includes('catalog')) {
       onNavigate('browse');
-      speak('Opened campus lost and found catalog.');
+      speak('Opened lost and found catalog.');
       return;
     }
 
@@ -221,17 +232,26 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
       return;
     }
 
-    speak(`Command not recognized: "${raw}". Say "help" or open the commands guide.`);
+    speak(`Command not recognized: "${raw}". Open Commands for examples.`);
   };
 
   const toggleListening = () => {
     if (!speechSupported) {
-      setFeedback('Microphone speech recognition is not supported in this browser; use the command box.');
+      setFeedback('Voice microphone is not supported in this browser. Type a command in the box instead.');
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setFeedback('Speech recognition requires an internet connection. Type a command in the box instead.');
       return;
     }
 
     if (listening) {
-      recognitionRef.current?.stop();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore
+      }
       setListening(false);
       setFeedback('Voice navigation paused.');
       return;
@@ -248,34 +268,47 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
 
     if (!SpeechCtor) return;
 
-    const recognition = new SpeechCtor();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
+    try {
+      const recognition = new SpeechCtor();
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.lang = intlLocale;
 
-    recognition.onresult = (event) => {
-      const lastIdx = event.results.length - 1;
-      const result = event.results[lastIdx];
-      const text = result[0].transcript;
-      setTranscript(text);
-      if (result.isFinal) {
-        executeVoiceCommand(text);
-      }
-    };
+      recognition.onresult = (event) => {
+        const lastIdx = event.results.length - 1;
+        const result = event.results[lastIdx];
+        const text = result[0].transcript;
+        setTranscript(text);
+        if (result.isFinal) {
+          executeVoiceCommand(text);
+        }
+      };
 
-    recognition.onerror = (e) => {
+      recognition.onerror = (e) => {
+        setListening(false);
+        const msg =
+          e.error === 'not-allowed'
+            ? 'Microphone permission was blocked. Allow microphone access or type commands directly.'
+            : e.error === 'network'
+              ? 'Voice recognition could not reach the speech service. Type commands directly.'
+              : e.error === 'no-speech'
+                ? 'No speech was detected. Try speaking again or type a command.'
+                : `Voice notice (${e.error}). You can type commands directly.`;
+        setFeedback(msg);
+      };
+
+      recognition.onend = () => {
+        setListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+      setListening(true);
+      setFeedback('Listening for voice command...');
+    } catch {
       setListening(false);
-      setFeedback(`Microphone notice: ${e.error}. You can also type commands directly.`);
-    };
-
-    recognition.onend = () => {
-      setListening(false);
-    };
-
-    recognitionRef.current = recognition;
-    recognition.start();
-    setListening(true);
-    setFeedback('Listening for voice command...');
+      setFeedback('Could not start voice recognition on this device. Use the command box instead.');
+    }
   };
 
   toggleListeningRef.current = toggleListening;
@@ -290,7 +323,11 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      recognitionRef.current?.stop();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore
+      }
     };
   }, []);
 
@@ -304,65 +341,92 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
 
   return (
     <section
-      aria-label="Accessibility, Theme, and Voice Navigation Bar"
+      aria-label="Accessibility, Language, Theme, and Voice Navigation Bar"
       className="liquid-glass rounded-2xl px-4 py-3 space-y-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={toggleListening}
             aria-pressed={listening}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-xl transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-xl transition-colors shrink-0 ${
               listening
-                ? 'bg-red-600 text-white hover:bg-red-500'
-                : 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
+                ? 'bg-red-700 text-white hover:bg-red-600'
+                : 'bg-slate-900 dark:bg-blue-700 text-white hover:bg-slate-800 dark:hover:bg-blue-600'
             }`}
           >
             {listening ? (
-              <MicOff className="w-4 h-4" aria-hidden="true" />
+              <MicOff className="w-4 h-4 shrink-0" aria-hidden="true" />
             ) : (
-              <Mic className="w-4 h-4" aria-hidden="true" />
+              <Mic className="w-4 h-4 shrink-0" aria-hidden="true" />
             )}
-            {listening ? 'Stop Voice' : 'Voice Navigate'}
+            <span>{listening ? t.stopVoice : t.voiceNavigate}</span>
           </button>
 
-          <form onSubmit={handleManualSubmit} className="flex items-center gap-1.5">
+          <form
+            onSubmit={handleManualSubmit}
+            className="flex items-center gap-1.5 w-full sm:w-auto sm:min-w-[16rem] flex-1 sm:flex-initial"
+          >
             <input
               type="text"
               value={manualCommand}
               onChange={(e) => setManualCommand(e.target.value)}
               placeholder='Try "search backpack" or "open claims"'
               aria-label="Run voice or text navigation command"
-              className="w-52 sm:w-64 px-3 py-1.5 text-xs bg-white/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500"
+              className="w-full sm:w-56 min-w-0 min-h-[2.75rem] sm:min-h-[2.5rem] px-3 py-1.5 text-xs bg-white/95 dark:bg-slate-950/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300 border border-slate-300 dark:border-white/25 rounded-xl focus:outline-none focus:border-blue-600"
             />
             <button
               type="submit"
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/70 dark:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-xl hover:bg-white dark:hover:bg-white/15 whitespace-nowrap shrink-0"
+              className="min-h-[2.75rem] sm:min-h-[2.5rem] px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15 shrink-0"
             >
-              Run
+              {t.run}
             </button>
           </form>
 
-          <span className="text-xs text-slate-600 dark:text-slate-300 truncate max-w-md" role="status" aria-live="polite">
+          <span
+            className="text-xs text-slate-700 dark:text-slate-200 min-w-0 wrap-anywhere"
+            role="status"
+            aria-live="polite"
+          >
             {transcript ? `"${transcript}" — ` : ''}
             {feedback}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex items-center gap-1.5 min-h-[2.75rem] sm:min-h-[2.5rem] px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl">
+            <Globe className="w-3.5 h-3.5 text-slate-700 dark:text-slate-200 shrink-0" aria-hidden="true" />
+            <label htmlFor="portal-language-select" className="sr-only">
+              {t.languageLabel}
+            </label>
+            <select
+              id="portal-language-select"
+              aria-label={t.languageLabel}
+              value={locale}
+              onChange={(e) => setLocale(e.target.value as SupportedLocale)}
+              className="bg-transparent text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none cursor-pointer"
+            >
+              {SUPPORTED_LOCALES.map((opt) => (
+                <option key={opt.code} value={opt.code} className="dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <button
             type="button"
             onClick={onToggleDarkMode}
             aria-pressed={darkMode}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/70 dark:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-xl hover:bg-white dark:hover:bg-white/15 whitespace-nowrap"
+            className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15"
           >
             {darkMode ? (
-              <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
             ) : (
-              <Moon className="w-3.5 h-3.5 text-slate-700" aria-hidden="true" />
+              <Moon className="w-3.5 h-3.5 text-slate-700 shrink-0" aria-hidden="true" />
             )}
-            {darkMode ? 'Light Mode' : 'Dark Mode'}
+            <span>{darkMode ? t.lightMode : t.darkMode}</span>
           </button>
 
           <button
@@ -370,50 +434,54 @@ export const VoiceNavigator: React.FC<VoiceNavigatorProps> = ({
             onClick={() => setSpeakBack((s) => !s)}
             aria-pressed={speakBack}
             title="Toggle spoken voice confirmations"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/70 dark:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-xl hover:bg-white dark:hover:bg-white/15 whitespace-nowrap"
+            className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15"
           >
             {speakBack ? (
-              <Volume2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              <Volume2 className="w-3.5 h-3.5 text-blue-700 dark:text-blue-300 shrink-0" aria-hidden="true" />
             ) : (
-              <VolumeX className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <VolumeX className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
             )}
-            Audio Feedback
+            <span>{t.audioFeedback}</span>
           </button>
 
           <button
             type="button"
             onClick={onToggleHighContrast}
             aria-pressed={highContrast}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/70 dark:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-xl hover:bg-white dark:hover:bg-white/15 whitespace-nowrap"
+            className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15"
           >
-            <Contrast className="w-3.5 h-3.5" aria-hidden="true" />
-            {highContrast ? 'Standard Contrast' : 'High Contrast'}
+            <Contrast className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{highContrast ? t.standardContrast : t.highContrast}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowHelp((h) => !h)}
             aria-expanded={showHelp}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap"
+            aria-controls="voice-commands-help"
+            className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white"
           >
-            <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
-            Commands
+            <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{t.commands}</span>
           </button>
         </div>
       </div>
 
       {showHelp && (
-        <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs text-slate-600 dark:text-slate-300 grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div
+          id="voice-commands-help"
+          className="pt-2 border-t border-slate-200/80 dark:border-white/15 text-xs text-slate-700 dark:text-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3"
+        >
           <div>
-            <span className="font-semibold text-slate-800 dark:text-slate-100 block">Navigation</span>
+            <span className="font-semibold text-slate-900 dark:text-slate-100 block">Navigation</span>
             "Go to browse", "Show my matches", "Open claims", "Open alerts", "Open admin"
           </div>
           <div>
-            <span className="font-semibold text-slate-800 dark:text-slate-100 block">Search &amp; Filters</span>
-            "Search water bottle", "Show lost", "Show found", "Filter electronics", "Clear filters"
+            <span className="font-semibold text-slate-900 dark:text-slate-100 block">Search &amp; Filters</span>
+            "Search water bottle", "Show lost", "Show found", "Show returned", "Filter electronics", "Clear filters"
           </div>
           <div>
-            <span className="font-semibold text-slate-800 dark:text-slate-100 block">Actions &amp; Accessibility</span>
+            <span className="font-semibold text-slate-900 dark:text-slate-100 block">Actions &amp; Accessibility</span>
             "Report lost item", "Report found item", "Dark mode", "Read summary", "Toggle high contrast"
           </div>
         </div>

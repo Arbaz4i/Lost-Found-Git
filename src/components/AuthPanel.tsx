@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   User,
   createUserWithEmailAndPassword,
@@ -12,6 +12,8 @@ import {
 } from 'firebase/auth';
 import { CheckCircle2, Mail, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { auth } from '../firebase';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { handleTablistKeyDown } from '../hooks/useTablistKeyboard';
 
 interface AuthPanelProps {
   currentUser: User | null;
@@ -32,6 +34,9 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleModal(panelRef, onClose);
 
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
@@ -96,7 +101,7 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
       const code = (err as { code?: string }).code || '';
       if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
         setErrorMsg(
-          'Email/Password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method → Email/Password). Use "Continue with Google" below for instant verified access, or enable Email/Password in Firebase Console.'
+          'Email and password sign-in is not turned on yet for this portal. Please choose "Continue with School Google Account" below.'
         );
       } else if (code === 'auth/email-already-in-use') {
         setErrorMsg('An account with this email already exists. Try signing in instead.');
@@ -146,44 +151,62 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
     }
   };
 
+  const inputCls =
+    'w-full min-h-[2.75rem] sm:min-h-[2.5rem] px-3 py-2 text-sm bg-white/95 dark:bg-slate-950/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300 border border-slate-300 dark:border-white/20 rounded-xl focus:outline-none focus:border-blue-600';
+
   if (currentUser && !currentUser.emailVerified) {
     return (
-      <div className="liquid-glass-elevated rounded-2xl p-6 max-w-md w-full space-y-5">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="verify-dialog-title"
+        className="liquid-glass-elevated rounded-2xl p-5 sm:p-6 max-w-md w-full space-y-5 modal-scroll-safe"
+      >
         <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-700 dark:text-amber-300">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-800 dark:text-amber-300 shrink-0">
               <Mail className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <div className="min-w-0">
+              <h2 id="verify-dialog-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                 Verify Your School Email
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{currentUser.email}</p>
+              <p className="text-xs text-slate-600 dark:text-slate-300 wrap-anywhere">{currentUser.email}</p>
             </div>
           </div>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close verification panel"
-              className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
+              aria-label="Close verification dialog"
+              className="min-w-[2.5rem] min-h-[2.5rem] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           )}
         </div>
 
-        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+        <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
           To keep campus lost-and-found posts and pickup claims secure, please verify your email address before posting or claiming items.
         </p>
 
         {infoMsg && (
-          <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-900 dark:text-blue-200">
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3 rounded-xl bg-blue-500/10 border border-blue-600/30 text-xs text-blue-950 dark:text-blue-100"
+          >
             {infoMsg}
           </div>
         )}
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-800 dark:text-red-300">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="p-3 rounded-xl bg-red-500/10 border border-red-600/30 text-xs text-red-900 dark:text-red-200"
+          >
             {errorMsg}
           </div>
         )}
@@ -193,16 +216,16 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
             type="button"
             disabled={loading}
             onClick={handleRefreshVerification}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-50 transition-colors"
+            className="w-full min-h-[2.75rem] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600 disabled:opacity-50 transition-colors"
           >
             <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-            {loading ? 'Checking...' : 'Check Verification Status'}
+            {loading ? 'Checking verification status...' : 'Check Verification Status'}
           </button>
           <button
             type="button"
             disabled={loading}
             onClick={handleResendVerification}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white/60 dark:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-xl hover:bg-white/80 dark:hover:bg-white/15 disabled:opacity-50 transition-colors"
+            className="w-full min-h-[2.75rem] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/80 dark:bg-white/10 border border-slate-300 dark:border-white/15 rounded-xl hover:bg-white dark:hover:bg-white/15 disabled:opacity-50 transition-colors"
           >
             <RefreshCw className="w-4 h-4" aria-hidden="true" />
             Resend Verification Email
@@ -210,7 +233,7 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
           <button
             type="button"
             onClick={() => signOut(auth)}
-            className="w-full px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+            className="w-full min-h-[2.5rem] px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline underline-offset-4"
           >
             Sign out and use another account
           </button>
@@ -220,13 +243,20 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
   }
 
   return (
-    <div className="liquid-glass-elevated rounded-2xl p-6 max-w-md w-full space-y-5">
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-dialog-title"
+      className="liquid-glass-elevated rounded-2xl p-5 sm:p-6 max-w-md w-full space-y-5 modal-scroll-safe"
+    >
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          <h2 id="auth-dialog-title" className="text-xl font-bold text-slate-900 dark:text-slate-100">
             {mode === 'login' ? 'Sign in to CampusFind' : 'Create Student Account'}
           </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Verified accounts can post items, receive match alerts, and claim returns.
           </p>
         </div>
@@ -235,38 +265,60 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close sign in dialog"
-            className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
+            className="min-w-[2.5rem] min-h-[2.5rem] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 dark:bg-slate-950/60 border border-slate-200/70 dark:border-white/10 rounded-xl">
+      <div
+        role="tablist"
+        aria-label="Authentication mode"
+        className="grid grid-cols-2 gap-1 p-1 bg-slate-200/80 dark:bg-slate-950/70 border border-slate-300/70 dark:border-white/15 rounded-xl"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={mode === 'login'}
+          tabIndex={mode === 'login' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTablistKeyDown(e, ['login', 'signup'] as const, mode, (next) => {
+              setMode(next);
+              setErrorMsg(null);
+            })
+          }
           onClick={() => {
             setMode('login');
             setErrorMsg(null);
           }}
-          className={`py-2 text-sm font-medium rounded-lg transition-colors ${
+          className={`min-h-[2.75rem] sm:min-h-[2.5rem] py-2 text-sm font-medium rounded-lg transition-colors ${
             mode === 'login'
               ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Log In
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={mode === 'signup'}
+          tabIndex={mode === 'signup' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTablistKeyDown(e, ['login', 'signup'] as const, mode, (next) => {
+              setMode(next);
+              setErrorMsg(null);
+            })
+          }
           onClick={() => {
             setMode('signup');
             setErrorMsg(null);
           }}
-          className={`py-2 text-sm font-medium rounded-lg transition-colors ${
+          className={`min-h-[2.75rem] sm:min-h-[2.5rem] py-2 text-sm font-medium rounded-lg transition-colors ${
             mode === 'signup'
               ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Sign Up
@@ -277,38 +329,39 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
         type="button"
         disabled={loading}
         onClick={handleGoogleSignIn}
-        className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/75 dark:bg-white/10 border border-slate-300/80 dark:border-white/15 rounded-xl hover:bg-white dark:hover:bg-white/15 disabled:opacity-50 transition-colors"
+        className="w-full min-h-[2.75rem] inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 bg-white/85 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15 disabled:opacity-50 transition-colors"
       >
-        <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+        <ShieldCheck className="w-4 h-4 text-blue-700 dark:text-blue-300" aria-hidden="true" />
         Continue with School Google Account
       </button>
 
-      <div className="relative flex items-center">
-        <div className="flex-grow border-t border-slate-200/80 dark:border-white/10" />
-        <span className="mx-3 text-xs text-slate-400 dark:text-slate-500">or with school email</span>
-        <div className="flex-grow border-t border-slate-200/80 dark:border-white/10" />
+      <div className="relative flex items-center" aria-hidden="true">
+        <div className="flex-grow border-t border-slate-300/80 dark:border-white/15" />
+        <span className="mx-3 text-xs text-slate-600 dark:text-slate-300">or with school email</span>
+        <div className="flex-grow border-t border-slate-300/80 dark:border-white/15" />
       </div>
 
-      <form onSubmit={handleEmailAuth} className="space-y-3.5">
+      <form onSubmit={handleEmailAuth} className="space-y-3.5" aria-busy={loading}>
         {mode === 'signup' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="auth-fullname" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Full Name
+              <label htmlFor="auth-fullname" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+                Full Name <span className="text-slate-600 dark:text-slate-400">(required)</span>
               </label>
               <input
                 id="auth-fullname"
                 type="text"
+                autoComplete="name"
                 required
                 maxLength={80}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Jordan Lee"
-                className="w-full px-3 py-2 text-sm bg-white/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500"
+                className={inputCls}
               />
             </div>
             <div>
-              <label htmlFor="auth-grade" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor="auth-grade" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
                 Grade / Department
               </label>
               <input
@@ -318,51 +371,61 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
                 value={gradeOrDept}
                 onChange={(e) => setGradeOrDept(e.target.value)}
                 placeholder="Grade 11 / Science"
-                className="w-full px-3 py-2 text-sm bg-white/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500"
+                className={inputCls}
               />
             </div>
           </div>
         )}
 
         <div>
-          <label htmlFor="auth-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-            School Email
+          <label htmlFor="auth-email" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+            School Email <span className="text-slate-600 dark:text-slate-400">(required)</span>
           </label>
           <input
             id="auth-email"
             type="email"
+            autoComplete="email"
             required
             maxLength={160}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="student@oakridge.edu"
-            className="w-full px-3 py-2 text-sm bg-white/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500"
+            className={inputCls}
           />
         </div>
 
         <div>
-          <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-            Password
+          <label htmlFor="auth-password" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+            Password <span className="text-slate-600 dark:text-slate-400">(required)</span>
           </label>
           <input
             id="auth-password"
             type="password"
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             required
             minLength={6}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="At least 6 characters"
-            className="w-full px-3 py-2 text-sm bg-white/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500"
+            className={inputCls}
           />
         </div>
 
         {infoMsg && (
-          <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-900 dark:text-blue-200">
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3 rounded-xl bg-blue-500/10 border border-blue-600/30 text-xs text-blue-950 dark:text-blue-100"
+          >
             {infoMsg}
           </div>
         )}
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-800 dark:text-red-300">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="p-3 rounded-xl bg-red-500/10 border border-red-600/30 text-xs text-red-900 dark:text-red-200"
+          >
             {errorMsg}
           </div>
         )}
@@ -370,7 +433,7 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
         <button
           type="submit"
           disabled={loading}
-          className="w-full px-4 py-2.5 text-sm font-medium text-white bg-slate-900 dark:bg-blue-600 rounded-xl hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-50 transition-colors"
+          className="w-full min-h-[2.75rem] px-4 py-2.5 text-sm font-medium text-white bg-slate-900 dark:bg-blue-600 rounded-xl hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-50 transition-colors"
         >
           {loading
             ? 'Processing...'

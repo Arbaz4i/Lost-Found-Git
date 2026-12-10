@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>CampusFind — School Lost &amp; Found Portal</title>
     <meta name="description" content="Smart school lost and found portal with automated similarity matching, verified pickup claims, admin analytics, email notifications, and voice navigation." />
     <meta property="og:title" content="CampusFind — School Lost &amp; Found Portal" />
@@ -20,11 +21,21 @@
           if (saved === 'dark' || (!saved && prefersDark)) {
             document.documentElement.classList.add('dark');
           }
+          var savedLocale = localStorage.getItem('campusfind_locale') || ((navigator.language || 'en').split('-')[0].toLowerCase());
+          var supported = ['en', 'es', 'fr', 'de', 'ar'];
+          var lang = supported.indexOf(savedLocale) !== -1 ? savedLocale : 'en';
+          document.documentElement.lang = lang;
+          document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
         } catch (e) {}
       })();
     </script>
   </head>
   <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-100 selection:text-blue-900 dark:selection:bg-blue-900/60 dark:selection:text-blue-100 transition-colors duration-200">
+    <noscript>
+      <div style="padding:1rem;background:#fef3c7;color:#78350f;border-bottom:1px solid #f59e0b;font-family:system-ui,sans-serif;">
+        CampusFind requires JavaScript to load live lost-and-found reports, matching, and pickup codes. Please enable JavaScript or contact the Main Office for assistance.
+      </div>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, Clock, MapPin, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import {
@@ -17,6 +17,8 @@ import {
   updateMatchStatus,
 } from '../services/campusService';
 import { ItemImage } from './ItemImage';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { useLocalization } from '../i18n/localization';
 
 interface ItemDetailModalProps {
   item: CampusItem;
@@ -45,6 +47,8 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onRequireAuth,
   onNotifyBanner,
 }) => {
+  const { formatDateISO, formatPercent, getPickupSlotOptions, translateCategory } = useLocalization();
+  const slotOptions = getPickupSlotOptions();
   const [showClaimForm, setShowClaimForm] = useState(false);
   const [pickupLocation, setPickupLocation] = useState(CAMPUS_LOCATIONS[7]);
   const [pickupDate, setPickupDate] = useState(new Date().toISOString().slice(0, 10));
@@ -54,6 +58,9 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const [submittingClaim, setSubmittingClaim] = useState(false);
   const [scanningMatches, setScanningMatches] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleModal(modalRef, onClose);
 
   const isOwner = Boolean(user && item.reporterId === user.uid);
   const isVerified = Boolean(user && user.emailVerified);
@@ -159,67 +166,76 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           : 'Active Listing';
 
   const inputCls =
-    'w-full px-3 py-2 text-sm bg-white/85 dark:bg-slate-950/65 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500';
+    'w-full min-h-[2.75rem] sm:min-h-[2.5rem] px-3 py-2 text-sm bg-white/95 dark:bg-slate-950/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300 border border-slate-300 dark:border-white/20 rounded-xl focus:outline-none focus:border-blue-600';
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="item-detail-title"
+      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="liquid-glass-elevated rounded-2xl max-w-3xl w-full overflow-hidden my-8">
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="item-detail-title"
+        className="liquid-glass-elevated rounded-2xl max-w-3xl w-full modal-scroll-safe md:overflow-hidden my-4 sm:my-8"
+      >
         <div className="grid grid-cols-1 md:grid-cols-12">
           {/* Left media column */}
-          <div className="md:col-span-5 bg-white/40 dark:bg-slate-950/35 border-b md:border-b-0 md:border-r border-slate-200/70 dark:border-white/10 flex flex-col justify-between">
+          <div className="md:col-span-5 bg-white/50 dark:bg-slate-950/40 border-b md:border-b-0 md:border-e border-slate-200/80 dark:border-white/15 flex flex-col justify-between">
             <ItemImage
               src={item.photoUrl}
-              alt={item.title}
+              alt={`${item.type === 'lost' ? 'Lost' : 'Found'} item: ${item.title}`}
               category={item.category}
-              className="w-full h-64 md:h-72 object-cover"
+              className="w-full h-56 sm:h-64 md:h-72 object-cover"
             />
-            <div className="p-4 space-y-2 text-xs text-slate-600 dark:text-slate-300">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-slate-400">Status</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{statusText}</span>
+            <dl className="p-4 space-y-2 text-xs text-slate-700 dark:text-slate-200">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-600 dark:text-slate-400">Status</dt>
+                <dd className="font-semibold text-slate-900 dark:text-slate-100 text-end">{statusText}</dd>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-slate-400">Color</span>
-                <span className="font-medium text-slate-800 dark:text-slate-200">{item.color}</span>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-600 dark:text-slate-400">Color</dt>
+                <dd className="font-medium text-slate-800 dark:text-slate-200 text-end wrap-anywhere">{item.color}</dd>
               </div>
               {item.brand && (
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Brand</span>
-                  <span className="font-medium text-slate-800 dark:text-slate-200">{item.brand}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-600 dark:text-slate-400">Brand</dt>
+                  <dd className="font-medium text-slate-800 dark:text-slate-200 text-end wrap-anywhere">{item.brand}</dd>
                 </div>
               )}
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-slate-400">Reported by</span>
-                <span className="font-medium text-slate-800 dark:text-slate-200">{item.reporterName}</span>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-600 dark:text-slate-400">Reported by</dt>
+                <dd className="font-medium text-slate-800 dark:text-slate-200 text-end wrap-anywhere">{item.reporterName}</dd>
               </div>
-            </div>
+            </dl>
           </div>
 
           {/* Right details & workflow column */}
-          <div className="md:col-span-7 p-6 space-y-5 max-h-[82vh] overflow-y-auto">
+          <div className="md:col-span-7 p-5 sm:p-6 space-y-5 modal-detail-right-scroll min-w-0">
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mb-1">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300 mb-1">
                   <span
                     className={
                       item.type === 'lost'
-                        ? 'font-semibold text-amber-700 dark:text-amber-400'
-                        : 'font-semibold text-emerald-700 dark:text-emerald-400'
+                        ? 'font-semibold text-amber-800 dark:text-amber-300'
+                        : 'font-semibold text-emerald-800 dark:text-emerald-300'
                     }
                   >
                     {item.type === 'lost' ? 'Lost Item' : 'Found Item'}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>{item.category}</span>
+                  <span>{translateCategory(item.category)}</span>
                   <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{item.dateOccurred}</span>
+                  <time dateTime={item.dateOccurred} className="tabular-nums">
+                    {formatDateISO(item.dateOccurred)}
+                  </time>
                 </div>
-                <h2 id="item-detail-title" className="text-xl font-bold text-slate-900 dark:text-slate-100">
+                <h2 id="item-detail-title" className="text-xl font-bold text-slate-900 dark:text-slate-100 wrap-anywhere">
                   {item.title}
                 </h2>
               </div>
@@ -227,21 +243,21 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close item details"
-                className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
+                className="min-w-[2.75rem] min-h-[2.75rem] sm:min-w-[2.5rem] sm:min-h-[2.5rem] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-              <MapPin className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-              <span>{item.location}</span>
+            <div className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+              <MapPin className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
+              <span className="wrap-anywhere">{item.location}</span>
             </div>
 
-            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{item.description}</p>
+            <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed wrap-anywhere">{item.description}</p>
 
             {item.identifyingDetails && (
-              <div className="p-3 bg-white/55 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs text-slate-700 dark:text-slate-300">
+              <div className="p-3 bg-white/70 dark:bg-white/5 border border-slate-300/70 dark:border-white/15 rounded-xl text-xs text-slate-700 dark:text-slate-200">
                 <span className="font-semibold text-slate-900 dark:text-slate-100 block mb-0.5">
                   Distinguishing Detail
                 </span>
@@ -254,6 +270,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 {item.type === 'found' && item.status !== 'claim_pending' && (
                   <button
                     type="button"
+                    aria-expanded={showClaimForm}
                     onClick={() => {
                       if (!isVerified) {
                         onRequireAuth();
@@ -261,7 +278,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                       }
                       setShowClaimForm((prev) => !prev);
                     }}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-500 transition-colors"
+                    className="min-h-[2.5rem] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600 transition-colors"
                   >
                     <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                     {showClaimForm ? 'Hide Claim Form' : 'Claim & Schedule Pickup'}
@@ -273,7 +290,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                     type="button"
                     disabled={scanningMatches}
                     onClick={handleScanMatches}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white/70 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 rounded-xl hover:bg-white dark:hover:bg-white/15 disabled:opacity-50 transition-colors"
+                    className="min-h-[2.5rem] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/85 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15 disabled:opacity-50 transition-colors"
                   >
                     <ScanSearch className="w-4 h-4" aria-hidden="true" />
                     {scanningMatches ? 'Scanning Campus Items...' : 'Run Smart Match Scan'}
@@ -284,7 +301,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={handleAdminMarkReturned}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 rounded-xl hover:bg-emerald-500/25 transition-colors"
+                    className="min-h-[2.5rem] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-emerald-900 dark:text-emerald-200 bg-emerald-500/15 border border-emerald-600/35 rounded-xl hover:bg-emerald-500/25 transition-colors"
                   >
                     <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                     Mark Returned
@@ -294,7 +311,11 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             )}
 
             {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-800 dark:text-red-300">
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="p-3 rounded-xl bg-red-500/10 border border-red-600/30 text-xs text-red-900 dark:text-red-200"
+              >
                 {errorMsg}
               </div>
             )}
@@ -302,16 +323,17 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             {showClaimForm && item.status !== 'returned' && (
               <form
                 onSubmit={handleSubmitClaim}
-                className="p-4 bg-white/55 dark:bg-slate-950/45 border border-slate-200/80 dark:border-white/10 rounded-xl space-y-3.5"
+                aria-busy={submittingClaim}
+                className="p-4 bg-white/70 dark:bg-slate-950/50 border border-slate-300/80 dark:border-white/15 rounded-xl space-y-3.5"
               >
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                  <Clock className="w-4 h-4 text-blue-700 dark:text-blue-300" aria-hidden="true" />
                   Schedule Pickup &amp; Generate Verification Code
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="claim-location" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor="claim-location" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
                       Pickup Desk
                     </label>
                     <select
@@ -321,7 +343,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                       className={inputCls}
                     >
                       {CAMPUS_LOCATIONS.map((loc) => (
-                        <option key={loc} value={loc}>
+                        <option key={loc} value={loc} className="dark:bg-slate-900">
                           {loc}
                         </option>
                       ))}
@@ -329,7 +351,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor="claim-date" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor="claim-date" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
                       Pickup Date
                     </label>
                     <input
@@ -343,7 +365,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label htmlFor="claim-slot" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <label htmlFor="claim-slot" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
                       Preferred Time Window
                     </label>
                     <select
@@ -352,9 +374,9 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                       onChange={(e) => setPickupSlot(e.target.value)}
                       className={inputCls}
                     >
-                      {PICKUP_SLOTS.map((slot) => (
-                        <option key={slot} value={slot}>
-                          {slot}
+                      {slotOptions.map((slot) => (
+                        <option key={slot.value} value={slot.value} className="dark:bg-slate-900">
+                          {slot.label}
                         </option>
                       ))}
                     </select>
@@ -362,7 +384,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
 
                   {userOpenLostItems.length > 0 && (
                     <div className="sm:col-span-2">
-                      <label htmlFor="claim-paired-lost" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      <label htmlFor="claim-paired-lost" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
                         Link to Your Lost Report (Optional)
                       </label>
                       <select
@@ -371,10 +393,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                         onChange={(e) => setPairedLostItemId(e.target.value)}
                         className={inputCls}
                       >
-                        <option value="">None</option>
+                        <option value="" className="dark:bg-slate-900">None</option>
                         {userOpenLostItems.map((lost) => (
-                          <option key={lost.id} value={lost.id}>
-                            {lost.title} ({lost.dateOccurred})
+                          <option key={lost.id} value={lost.id} className="dark:bg-slate-900">
+                            {lost.title} ({formatDateISO(lost.dateOccurred)})
                           </option>
                         ))}
                       </select>
@@ -382,8 +404,8 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   )}
 
                   <div className="sm:col-span-2">
-                    <label htmlFor="claim-proof" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Proof of Ownership Note *
+                    <label htmlFor="claim-proof" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+                      Proof of Ownership Note <span className="text-slate-600 dark:text-slate-400">(required)</span>
                     </label>
                     <textarea
                       id="claim-proof"
@@ -403,14 +425,14 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowClaimForm(false)}
-                    className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                    className="min-h-[2.5rem] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={submittingClaim}
-                    className="px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-500 disabled:opacity-50"
+                    className="min-h-[2.5rem] px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600 disabled:opacity-50"
                   >
                     {submittingClaim ? 'Creating Claim...' : 'Confirm Pickup & Get Verification Code'}
                   </button>
@@ -419,7 +441,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             )}
 
             {(isOwner || isAdmin || relatedMatches.length > 0) && (
-              <div className="pt-4 border-t border-slate-200/70 dark:border-white/10 space-y-3">
+              <section
+                aria-label="Suggested Matches"
+                className="pt-4 border-t border-slate-200/80 dark:border-white/15 space-y-3"
+              >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Suggested Matches ({relatedMatches.length})
@@ -427,11 +452,11 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 </div>
 
                 {relatedMatches.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
                     No suggested matches yet. Use "Run Smart Match Scan" to compare against active campus reports.
                   </p>
                 ) : (
-                  <div className="space-y-2.5">
+                  <ul className="space-y-2.5">
                     {relatedMatches.map((m) => {
                       const otherId = m.lostItemId === item.id ? m.foundItemId : m.lostItemId;
                       const otherItem = allItems.find((it) => it.id === otherId);
@@ -440,18 +465,18 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                         (m.lostItemId === item.id ? m.foundTitle : m.lostTitle);
 
                       return (
-                        <div
+                        <li
                           key={m.id}
-                          className="p-3.5 border border-slate-200/80 dark:border-white/10 rounded-xl bg-white/55 dark:bg-white/5 space-y-2"
+                          className="p-3.5 border border-slate-300/70 dark:border-white/15 rounded-xl bg-white/70 dark:bg-white/5 space-y-2"
                         >
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 wrap-anywhere">
                                 {otherTitle}
                               </p>
-                              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                <span className="font-mono font-semibold text-blue-700 dark:text-blue-400 tabular-nums">
-                                  {m.score}% match score
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                                <span className="font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums">
+                                  {formatPercent(m.score)} match
                                 </span>
                                 <span aria-hidden="true">·</span>
                                 <span>{m.status === 'confirmed' ? 'Confirmed' : 'Suggested'}</span>
@@ -461,44 +486,44 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSelectItem(otherItem)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-500/15 rounded-lg hover:bg-blue-500/25 whitespace-nowrap shrink-0"
+                                className="min-h-[2.75rem] sm:min-h-[2.25rem] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-800 dark:text-blue-200 bg-blue-500/15 rounded-lg hover:bg-blue-500/25 shrink-0"
                               >
-                                View Item
-                                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>View Item</span>
+                                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" aria-hidden="true" />
                               </button>
                             )}
                           </div>
 
-                          <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-0.5 list-disc list-inside">
+                          <ul className="text-xs text-slate-700 dark:text-slate-200 space-y-0.5 list-disc list-inside wrap-anywhere">
                             {m.reasons.map((reason, idx) => (
                               <li key={idx}>{reason}</li>
                             ))}
                           </ul>
 
                           {(isOwner || isAdmin) && m.status === 'suggested' && (
-                            <div className="flex items-center gap-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
                               <button
                                 type="button"
                                 onClick={() => handleMatchAction(m.id, 'confirmed')}
-                                className="px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 rounded-lg hover:bg-emerald-500/25"
+                                className="min-h-[2.75rem] sm:min-h-[2.25rem] px-3 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-200 bg-emerald-500/15 rounded-lg hover:bg-emerald-500/25"
                               >
                                 Confirm Match
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleMatchAction(m.id, 'dismissed')}
-                                className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-200/70 dark:bg-white/10 rounded-lg hover:bg-slate-200 dark:hover:bg-white/15"
+                                className="min-h-[2.75rem] sm:min-h-[2.25rem] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-200/80 dark:bg-white/10 rounded-lg hover:bg-slate-200 dark:hover:bg-white/15"
                               >
                                 Dismiss
                               </button>
                             </div>
                           )}
-                        </div>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
                 )}
-              </div>
+              </section>
             )}
           </div>
         </div>

@@ -15,6 +15,8 @@ import {
   publishCampusAnnouncement,
   seedSampleCatalog,
 } from '../services/campusService';
+import { useLocalization } from '../i18n/localization';
+import { handleTablistKeyDown } from '../hooks/useTablistKeyboard';
 
 interface AdminDashboardProps {
   items: CampusItem[];
@@ -37,14 +39,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onSelectItem,
   onStatusBanner,
 }) => {
+  const {
+    formatNumber,
+    formatPercent,
+    formatDateISO,
+    formatShortDate,
+    formatDayNumber,
+    translateCategory,
+  } = useLocalization();
   const [annTitle, setAnnTitle] = useState('');
   const [annBody, setAnnBody] = useState('');
   const [annPriority, setAnnPriority] = useState<'normal' | 'urgent'>('normal');
   const [publishing, setPublishing] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [trendRange, setTrendRange] = useState<'7d' | '14d'>('7d');
   const [hoveredBucket, setHoveredBucket] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const stats = useMemo(() => {
     const total = items.length;
@@ -72,6 +84,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const buckets: Array<{
       dateKey: string;
       label: string;
+      dayNumber: string;
       lost: number;
       found: number;
       returned: number;
@@ -81,8 +94,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const d = new Date(today);
       d.setDate(today.getDate() - i);
       const dateKey = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      buckets.push({ dateKey, label, lost: 0, found: 0, returned: 0 });
+      const label = formatShortDate(d);
+      const dayNumber = formatDayNumber(d);
+      buckets.push({ dateKey, label, dayNumber, lost: 0, found: 0, returned: 0 });
     }
 
     const bucketMap = new Map(buckets.map((b) => [b.dateKey, b]));
@@ -100,7 +114,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ...buckets.map((b) => Math.max(b.lost, b.found, b.returned))
     );
     return { buckets, maxCount };
-  }, [items, trendRange]);
+  }, [items, trendRange, formatShortDate, formatDayNumber]);
 
   const categoryBreakdown = useMemo(() => {
     return ITEM_CATEGORIES.map((cat) => {
@@ -151,6 +165,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleSeedSamples = async () => {
     setSeeding(true);
+    setActionError(null);
     try {
       const seeded = await seedSampleCatalog(user, profile);
       onStatusBanner(
@@ -159,129 +174,158 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           : 'Sample catalog was already initialized.'
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not load sample catalog.');
+      setActionError(err instanceof Error ? err.message : 'Could not load sample catalog.');
     } finally {
       setSeeding(false);
     }
   };
 
   const handleAdminMarkReturned = async (item: CampusItem) => {
-    setErrorMsg(null);
+    setActionError(null);
+    setResolvingId(item.id);
     try {
       await markItemReturnedByAdmin(item, user);
       onStatusBanner(`"${item.title}" marked as returned.`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not mark item returned.');
+      setActionError(err instanceof Error ? err.message : 'Could not mark item returned.');
+    } finally {
+      setResolvingId(null);
     }
   };
 
   const inputCls =
-    'w-full px-3 py-2 text-sm bg-white/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500';
+    'w-full min-h-[2.75rem] sm:min-h-[2.5rem] px-3 py-2 text-sm bg-white/95 dark:bg-slate-950/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300 border border-slate-300 dark:border-white/20 rounded-xl focus:outline-none focus:border-blue-600';
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
             Admin Recovery &amp; Analytics
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Monitor lost, found, and returned item trends, manage handoffs, and send campus alerts.
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Monitor lost, found, and returned item trends, manage handoffs, and send school notices.
           </p>
         </div>
         <button
           type="button"
           disabled={seeding}
           onClick={handleSeedSamples}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 liquid-glass rounded-xl hover:bg-white/85 dark:hover:bg-white/10 disabled:opacity-50"
+          className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 liquid-glass rounded-xl hover:bg-white/90 dark:hover:bg-white/15 disabled:opacity-50"
         >
-          <Database className="w-4 h-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-          {seeding ? 'Loading Samples...' : 'Seed Sample Catalog'}
+          <Database className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
+          <span>{seeding ? 'Loading Samples...' : 'Load Sample Items'}</span>
         </button>
       </div>
 
+      {actionError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="liquid-glass rounded-2xl px-4 py-3 text-xs text-red-900 dark:text-red-200 border-red-500/40"
+        >
+          {actionError}
+        </div>
+      )}
+
       {/* 4-column KPI strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="liquid-glass rounded-2xl p-4">
-          <span className="text-xs text-slate-500 dark:text-slate-400 block">Overall Recovery Rate</span>
-          <div className="mt-1 flex items-baseline justify-between">
+      <dl aria-label="Admin recovery metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="liquid-glass rounded-2xl p-4 min-w-0">
+          <dt className="text-xs text-slate-600 dark:text-slate-300 block wrap-anywhere">Overall Recovery Rate</dt>
+          <dd className="mt-1 flex flex-wrap items-baseline justify-between gap-1">
             <span className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-              {stats.recoveryRate}%
+              {formatPercent(stats.recoveryRate)}
             </span>
-            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
-              {stats.returnedCount} returned
+            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300 tabular-nums">
+              {formatNumber(stats.returnedCount)} returned
             </span>
-          </div>
+          </dd>
         </div>
 
-        <div className="liquid-glass rounded-2xl p-4">
-          <span className="text-xs text-slate-500 dark:text-slate-400 block">Lost Reports</span>
-          <div className="mt-1 flex items-baseline justify-between">
+        <div className="liquid-glass rounded-2xl p-4 min-w-0">
+          <dt className="text-xs text-slate-600 dark:text-slate-300 block wrap-anywhere">Lost Reports</dt>
+          <dd className="mt-1 flex flex-wrap items-baseline justify-between gap-1">
             <span className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-              {stats.lostCount}
+              {formatNumber(stats.lostCount)}
             </span>
-            <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">
-              Active &amp; past
+            <span className="text-xs text-amber-800 dark:text-amber-300 font-medium">
+              All lost reports
             </span>
-          </div>
+          </dd>
         </div>
 
-        <div className="liquid-glass rounded-2xl p-4">
-          <span className="text-xs text-slate-500 dark:text-slate-400 block">Found Reports</span>
-          <div className="mt-1 flex items-baseline justify-between">
+        <div className="liquid-glass rounded-2xl p-4 min-w-0">
+          <dt className="text-xs text-slate-600 dark:text-slate-300 block wrap-anywhere">Found Reports</dt>
+          <dd className="mt-1 flex flex-wrap items-baseline justify-between gap-1">
             <span className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-              {stats.foundCount}
+              {formatNumber(stats.foundCount)}
             </span>
-            <span className="text-xs text-blue-700 dark:text-blue-400 font-medium">
-              Logged intake
+            <span className="text-xs text-blue-700 dark:text-blue-300 font-medium">
+              Found logged
             </span>
-          </div>
+          </dd>
         </div>
 
-        <div className="liquid-glass rounded-2xl p-4">
-          <span className="text-xs text-slate-500 dark:text-slate-400 block">
+        <div className="liquid-glass rounded-2xl p-4 min-w-0">
+          <dt className="text-xs text-slate-600 dark:text-slate-300 block wrap-anywhere">
             Pending Pickups &amp; Matches
-          </span>
-          <div className="mt-1 flex items-baseline justify-between">
+          </dt>
+          <dd className="mt-1 flex flex-wrap items-baseline justify-between gap-1">
             <span className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-              {stats.pendingClaims}
+              {formatNumber(stats.pendingClaims)}
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {stats.activeMatches} AI matches
+            <span className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+              {formatNumber(stats.activeMatches)} suggested matches
             </span>
-          </div>
+          </dd>
         </div>
-      </div>
+      </dl>
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 liquid-glass rounded-2xl p-5 space-y-4">
+        <section aria-labelledby="trend-chart-heading" className="lg:col-span-7 liquid-glass rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <TrendingUp className="w-4 h-4 text-blue-700 dark:text-blue-300" aria-hidden="true" />
+              <h2 id="trend-chart-heading" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Lost, Found &amp; Returned Trends
-              </h3>
+              </h2>
             </div>
-            <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-950/60 rounded-xl">
+            <div
+              role="tablist"
+              aria-label="Trend time window"
+              className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-950/70 rounded-xl"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={trendRange === '7d'}
+                tabIndex={trendRange === '7d' ? 0 : -1}
+                onKeyDown={(e) =>
+                  handleTablistKeyDown(e, ['7d', '14d'] as const, trendRange, setTrendRange)
+                }
                 onClick={() => setTrendRange('7d')}
-                className={`px-2.5 py-1 text-xs font-medium rounded-lg ${
+                className={`min-h-[2.75rem] sm:min-h-[2.25rem] px-3 py-1 text-xs font-medium rounded-lg ${
                   trendRange === '7d'
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    : 'text-slate-700 dark:text-slate-300'
                 }`}
               >
                 7 Days
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={trendRange === '14d'}
+                tabIndex={trendRange === '14d' ? 0 : -1}
+                onKeyDown={(e) =>
+                  handleTablistKeyDown(e, ['7d', '14d'] as const, trendRange, setTrendRange)
+                }
                 onClick={() => setTrendRange('14d')}
-                className={`px-2.5 py-1 text-xs font-medium rounded-lg ${
+                className={`min-h-[2.75rem] sm:min-h-[2.25rem] px-3 py-1 text-xs font-medium rounded-lg ${
                   trendRange === '14d'
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    : 'text-slate-700 dark:text-slate-300'
                 }`}
               >
                 14 Days
@@ -289,7 +333,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-5 text-xs text-slate-600 dark:text-slate-300">
+          <div className="flex flex-wrap items-center gap-5 text-xs text-slate-700 dark:text-slate-200">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" aria-hidden="true" />
               Lost
@@ -307,7 +351,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="w-full overflow-x-auto">
             <svg
               viewBox={`0 0 ${trendData.buckets.length * 56} 180`}
-              className="w-full h-48 min-w-[380px]"
+              className="w-full h-48 min-w-[24rem]"
               role="img"
               aria-label="Bar chart of daily lost, found, and returned items"
             >
@@ -320,7 +364,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     y1={y}
                     x2={trendData.buckets.length * 56}
                     y2={y}
-                    className="stroke-slate-300/70 dark:stroke-white/10"
+                    className="stroke-slate-300/80 dark:stroke-white/15"
                     strokeWidth="1"
                   />
                 );
@@ -336,20 +380,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 return (
                   <g
                     key={bucket.dateKey}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${bucket.label}: ${formatNumber(bucket.lost)} lost, ${formatNumber(bucket.found)} found, ${formatNumber(bucket.returned)} returned`}
                     onMouseEnter={() => setHoveredBucket(bucket.dateKey)}
                     onMouseLeave={() => setHoveredBucket(null)}
-                    className="cursor-pointer"
+                    onFocus={() => setHoveredBucket(bucket.dateKey)}
+                    onBlur={() => setHoveredBucket(null)}
+                    className="cursor-pointer svg-focus-bar focus:outline-none"
                   >
-                    {isHovered && (
-                      <rect
-                        x={groupX - 4}
-                        y={16}
-                        width={44}
-                        height={132}
-                        rx={4}
-                        className="fill-slate-200/70 dark:fill-white/10"
-                      />
-                    )}
+                    <rect
+                      x={groupX - 4}
+                      y={16}
+                      width={44}
+                      height={132}
+                      rx={4}
+                      fill={isHovered ? 'rgba(148, 163, 184, 0.22)' : 'transparent'}
+                      className="svg-focus-outline"
+                    />
                     <rect
                       x={groupX}
                       y={145 - hLost}
@@ -364,7 +412,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       width={10}
                       height={bucket.found > 0 ? Math.max(4, hFound) : 0}
                       rx={2}
-                      fill="#3b82f6"
+                      fill="#2563eb"
                     />
                     <rect
                       x={groupX + 26}
@@ -372,15 +420,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       width={10}
                       height={bucket.returned > 0 ? Math.max(4, hRet) : 0}
                       rx={2}
-                      fill="#10b981"
+                      fill="#059669"
                     />
                     <text
                       x={groupX + 18}
-                      y={165}
+                      y={166}
                       textAnchor="middle"
-                      className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono"
+                      className="fill-slate-700 dark:fill-slate-300 text-xs font-mono"
                     >
-                      {bucket.label.split(' ')[1]}
+                      {bucket.dayNumber}
                     </text>
                   </g>
                 );
@@ -388,87 +436,119 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </svg>
           </div>
 
-          <div className="text-xs text-slate-600 dark:text-slate-300 min-h-4 tabular-nums">
+          <div
+            role="status"
+            aria-live="polite"
+            className="text-xs text-slate-700 dark:text-slate-200 min-h-4 tabular-nums"
+          >
             {hoveredBucket ? (
               (() => {
                 const b = trendData.buckets.find((x) => x.dateKey === hoveredBucket);
                 return b
-                  ? `${b.label}: ${b.lost} lost · ${b.found} found · ${b.returned} returned`
+                  ? `${b.label}: ${formatNumber(b.lost)} lost · ${formatNumber(b.found)} found · ${formatNumber(b.returned)} returned`
                   : '';
               })()
             ) : (
-              'Hover a date bar to inspect daily counts.'
+              'Hover or focus a date column to inspect daily counts.'
             )}
           </div>
-        </div>
 
-        <div className="lg:col-span-5 liquid-glass rounded-2xl p-5 space-y-4">
+          <details className="text-xs text-slate-700 dark:text-slate-200 border-t border-slate-200/80 dark:border-white/15 pt-2">
+            <summary className="cursor-pointer font-medium text-blue-700 dark:text-blue-300 min-h-[2.25rem] flex items-center">
+              View daily trend table (accessible alternative)
+            </summary>
+            <div className="overflow-x-auto mt-2">
+              <table className="w-full text-start border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-white/15">
+                    <th scope="col" className="py-1.5 pe-3">Date</th>
+                    <th scope="col" className="py-1.5 px-2">Lost</th>
+                    <th scope="col" className="py-1.5 px-2">Found</th>
+                    <th scope="col" className="py-1.5 ps-2">Returned</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/60 dark:divide-white/10 tabular-nums">
+                  {trendData.buckets.map((b) => (
+                    <tr key={b.dateKey}>
+                      <td className="py-1 pe-3">{b.label}</td>
+                      <td className="py-1 px-2">{formatNumber(b.lost)}</td>
+                      <td className="py-1 px-2">{formatNumber(b.found)}</td>
+                      <td className="py-1 ps-2">{formatNumber(b.returned)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+
+        <section aria-labelledby="category-chart-heading" className="lg:col-span-5 liquid-glass rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <BarChart3 className="w-4 h-4 text-blue-700 dark:text-blue-300 shrink-0" aria-hidden="true" />
+            <h2 id="category-chart-heading" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Volume &amp; Recovery by Category
-            </h3>
+            </h2>
           </div>
 
-          <div className="space-y-3">
+          <ul className="space-y-3">
             {categoryBreakdown.map((row) => {
               const widthPct =
                 stats.total > 0 ? Math.round((row.total / stats.total) * 100) : 0;
+              const returnedPct =
+                stats.total > 0 ? (row.returned / Math.max(1, stats.total)) * 100 : 0;
               return (
-                <div key={row.category} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
+                <li key={row.category} className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-medium text-slate-800 dark:text-slate-200">
-                      {row.category}
+                      {translateCategory(row.category)}
                     </span>
-                    <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                      {row.total} total · {row.returned} returned
+                    <span className="text-slate-600 dark:text-slate-300 tabular-nums">
+                      {formatNumber(row.total)} total · {formatNumber(row.returned)} returned
                     </span>
                   </div>
-                  <div className="w-full h-2.5 bg-slate-200/70 dark:bg-white/10 rounded-full overflow-hidden flex">
+                  <div
+                    role="progressbar"
+                    aria-label={`${translateCategory(row.category)}: ${formatNumber(row.returned)} returned out of ${formatNumber(row.total)} total`}
+                    aria-valuemin={0}
+                    aria-valuemax={Math.max(1, stats.total)}
+                    aria-valuenow={row.total}
+                    className="w-full h-2.5 bg-slate-200/80 dark:bg-white/10 rounded-full overflow-hidden flex"
+                  >
                     <div
                       className="bg-emerald-600 dark:bg-emerald-500 h-full transition-all"
-                      style={{
-                        width: `${stats.total > 0 ? (row.returned / Math.max(1, stats.total)) * 100 : 0}%`,
-                      }}
+                      style={{ width: `${returnedPct}%` }}
                       title={`${row.returned} returned`}
                     />
                     <div
                       className="bg-blue-600 dark:bg-blue-500 h-full transition-all"
-                      style={{
-                        width: `${Math.max(
-                          0,
-                          widthPct -
-                            (stats.total > 0
-                              ? (row.returned / Math.max(1, stats.total)) * 100
-                              : 0)
-                        )}%`,
-                      }}
+                      style={{ width: `${Math.max(0, widthPct - returnedPct)}%` }}
                       title={`${row.total - row.returned} open/pending`}
                     />
                   </div>
-                </div>
+                </li>
               );
             })}
-          </div>
-        </div>
+          </ul>
+        </section>
       </div>
 
       {/* Announcements Publisher + Recent Announcements */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <form
           onSubmit={handlePublishAnnouncement}
+          aria-busy={publishing}
           className="lg:col-span-6 liquid-glass rounded-2xl p-5 space-y-3.5"
         >
           <div className="flex items-center gap-2">
-            <Megaphone className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <Megaphone className="w-4 h-4 text-blue-700 dark:text-blue-300" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Broadcast Campus Announcement &amp; Email Alert
-            </h3>
+            </h2>
           </div>
 
           <div>
-            <label htmlFor="ann-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Subject / Headline
+            <label htmlFor="ann-title" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+              Subject / Headline <span className="text-slate-600 dark:text-slate-400">(required)</span>
             </label>
             <input
               id="ann-title"
@@ -484,7 +564,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div>
-            <label htmlFor="ann-priority" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="ann-priority" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
               Priority
             </label>
             <select
@@ -493,14 +573,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onChange={(e) => setAnnPriority(e.target.value as 'normal' | 'urgent')}
               className={inputCls}
             >
-              <option value="normal">Standard Campus Update</option>
-              <option value="urgent">Urgent Notice</option>
+              <option value="normal" className="dark:bg-slate-900">Standard Campus Update</option>
+              <option value="urgent" className="dark:bg-slate-900">Urgent Notice</option>
             </select>
           </div>
 
           <div>
-            <label htmlFor="ann-body" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Message Body
+            <label htmlFor="ann-body" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+              Message Body <span className="text-slate-600 dark:text-slate-400">(required)</span>
             </label>
             <textarea
               id="ann-body"
@@ -516,123 +596,132 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           {errorMsg && (
-            <p className="text-xs text-red-700 dark:text-red-400 font-medium">{errorMsg}</p>
+            <p role="alert" aria-live="assertive" className="text-xs text-red-800 dark:text-red-300 font-medium">
+              {errorMsg}
+            </p>
           )}
 
           <button
             type="submit"
             disabled={publishing}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-500 disabled:opacity-50"
+            className="min-h-[2.5rem] px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600 disabled:opacity-50"
           >
             {publishing ? 'Broadcasting...' : 'Send Announcement'}
           </button>
         </form>
 
-        <div className="lg:col-span-6 liquid-glass rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+        <section aria-labelledby="recent-ann-heading" className="lg:col-span-6 liquid-glass rounded-2xl p-5 space-y-3">
+          <h2 id="recent-ann-heading" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Recent Campus Announcements ({announcements.length})
-          </h3>
+          </h2>
           {announcements.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               No announcements published yet.
             </p>
           ) : (
-            <div className="divide-y divide-slate-200/60 dark:divide-white/10 max-h-64 overflow-y-auto">
+            <ul className="divide-y divide-slate-200/80 dark:divide-white/15 max-h-64 overflow-y-auto">
               {announcements.map((ann) => (
-                <div key={ann.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                <li key={ann.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span
                       className={`font-semibold ${
                         ann.priority === 'urgent'
-                          ? 'text-red-700 dark:text-red-400'
-                          : 'text-blue-700 dark:text-blue-400'
+                          ? 'text-red-800 dark:text-red-300'
+                          : 'text-blue-800 dark:text-blue-300'
                       }`}
                     >
                       {ann.priority === 'urgent' ? 'Urgent Notice' : 'Campus Update'}
                     </span>
-                    <span className="text-slate-500 dark:text-slate-400">by {ann.authorName}</span>
+                    <span className="text-slate-600 dark:text-slate-300">by {ann.authorName}</span>
                   </div>
                   <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     {ann.title}
                   </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">{ann.body}</p>
-                </div>
+                  <p className="text-xs text-slate-700 dark:text-slate-200">{ann.body}</p>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
+        </section>
       </div>
 
       {/* High-density item inventory table */}
-      <div className="liquid-glass rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Campus Item Ledger ({items.length})
-          </h3>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Click an item to inspect or resolve
+      <section aria-labelledby="item-ledger-heading" className="liquid-glass rounded-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200/80 dark:border-white/15 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="item-ledger-heading" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Campus Item Ledger ({formatNumber(items.length)})
+          </h2>
+          <span className="text-xs text-slate-600 dark:text-slate-300">
+            Select an item to inspect or resolve
           </span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-start border-collapse">
+            <caption className="sr-only">
+              Campus lost and found item inventory with status and resolution actions
+            </caption>
             <thead>
-              <tr className="border-b border-slate-200/70 dark:border-white/10 bg-white/40 dark:bg-white/5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <th className="py-2.5 px-4">Item</th>
-                <th className="py-2.5 px-4">Type</th>
-                <th className="py-2.5 px-4">Category</th>
-                <th className="py-2.5 px-4">Location</th>
-                <th className="py-2.5 px-4">Date</th>
-                <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4 text-right">Action</th>
+              <tr className="border-b border-slate-200/80 dark:border-white/15 bg-white/50 dark:bg-white/5 text-xs font-medium text-slate-700 dark:text-slate-200">
+                <th scope="col" className="py-2.5 px-4">Item</th>
+                <th scope="col" className="py-2.5 px-4">Type</th>
+                <th scope="col" className="py-2.5 px-4">Category</th>
+                <th scope="col" className="py-2.5 px-4">Location</th>
+                <th scope="col" className="py-2.5 px-4">Date</th>
+                <th scope="col" className="py-2.5 px-4">Status</th>
+                <th scope="col" className="py-2.5 px-4 text-end">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200/50 dark:divide-white/10 text-xs">
+            <tbody className="divide-y divide-slate-200/70 dark:divide-white/15 text-xs">
               {items.map((item) => (
-                <tr key={item.id} className="hover:bg-white/50 dark:hover:bg-white/5 h-11">
-                  <td className="py-2 px-4 font-medium text-slate-900 dark:text-slate-100 max-w-xs truncate">
+                <tr key={item.id} className="hover:bg-white/50 dark:hover:bg-white/5 min-h-[2.75rem]">
+                  <td className="py-2 px-4 font-medium text-slate-900 dark:text-slate-100 max-w-xs">
                     <button
                       type="button"
                       onClick={() => onSelectItem(item)}
-                      className="hover:text-blue-600 dark:hover:text-blue-400 text-left truncate"
+                      className="min-h-[2.75rem] sm:min-h-[2.25rem] hover:text-blue-700 dark:hover:text-blue-300 text-start wrap-anywhere underline-offset-4 hover:underline"
                     >
                       {item.title}
                     </button>
                   </td>
-                  <td className="py-2 px-4 capitalize text-slate-700 dark:text-slate-300">
+                  <td className="py-2 px-4 capitalize text-slate-700 dark:text-slate-200">
                     {item.type}
                   </td>
-                  <td className="py-2 px-4 text-slate-600 dark:text-slate-400">{item.category}</td>
-                  <td className="py-2 px-4 text-slate-600 dark:text-slate-400 max-w-[180px] truncate">
+                  <td className="py-2 px-4 text-slate-700 dark:text-slate-200">
+                    {translateCategory(item.category)}
+                  </td>
+                  <td className="py-2 px-4 text-slate-700 dark:text-slate-200 max-w-[14rem] wrap-anywhere">
                     {item.location}
                   </td>
-                  <td className="py-2 px-4 font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                    {item.dateOccurred}
+                  <td className="py-2 px-4 font-mono text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                    <time dateTime={item.dateOccurred}>{formatDateISO(item.dateOccurred)}</time>
                   </td>
-                  <td className="py-2 px-4">
+                  <td className="py-2 px-4 whitespace-nowrap">
                     <span
-                      className={`font-medium ${
+                      className={`font-medium capitalize ${
                         item.status === 'returned'
-                          ? 'text-emerald-700 dark:text-emerald-400'
+                          ? 'text-emerald-800 dark:text-emerald-300'
                           : item.status === 'claim_pending'
-                            ? 'text-amber-700 dark:text-amber-400'
-                            : 'text-blue-700 dark:text-blue-400'
+                            ? 'text-amber-800 dark:text-amber-300'
+                            : 'text-blue-700 dark:text-blue-300'
                       }`}
                     >
                       {item.status.replace('_', ' ')}
                     </span>
                   </td>
-                  <td className="py-2 px-4 text-right">
+                  <td className="py-2 px-4 text-end whitespace-nowrap">
                     {item.status !== 'returned' ? (
                       <button
                         type="button"
+                        disabled={resolvingId === item.id}
+                        aria-label={`Mark "${item.title}" as returned`}
                         onClick={() => handleAdminMarkReturned(item)}
-                        className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 font-medium"
+                        className="min-h-[2.75rem] sm:min-h-[2.25rem] inline-flex items-center gap-1 px-2 text-emerald-800 dark:text-emerald-300 hover:text-emerald-950 dark:hover:text-emerald-200 font-medium disabled:opacity-50"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        Mark Returned
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{resolvingId === item.id ? 'Updating...' : 'Mark Returned'}</span>
                       </button>
                     ) : (
-                      <span className="text-slate-400 dark:text-slate-500">Resolved</span>
+                      <span className="text-slate-600 dark:text-slate-300">Resolved</span>
                     )}
                   </td>
                 </tr>
@@ -640,7 +729,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
   );
 };

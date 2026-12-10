@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { Upload, X } from 'lucide-react';
 import {
@@ -12,6 +12,9 @@ import {
   VALIDATION_LIMITS,
 } from '../types';
 import { createCampusItem, uploadItemPhoto } from '../services/campusService';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { handleTablistKeyDown } from '../hooks/useTablistKeyboard';
+import { useLocalization } from '../i18n/localization';
 
 interface ReportItemModalProps {
   initialType?: ItemType;
@@ -68,6 +71,7 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { translateCategory } = useLocalization();
   const [type, setType] = useState<ItemType>(initialType);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ItemCategory>('Electronics');
@@ -82,12 +86,27 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleModal(modalRef, onClose);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setErrorMsg(null);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setErrorMsg('Please choose a JPEG, PNG, or WebP photo.');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setErrorMsg('Photo file is too large (over 15 MB). Please choose a smaller image.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setErrorMsg('Cannot upload photos while offline. You can still enter details once connected.');
+      return;
+    }
     setUploadingPhoto(true);
     try {
       const dataUrl = await compressImageToDataUrl(file);
@@ -106,6 +125,11 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setErrorMsg('You are offline. Please reconnect to post this item.');
+      return;
+    }
 
     if (title.trim().length < VALIDATION_LIMITS.titleMin) {
       setErrorMsg(`Title must be at least ${VALIDATION_LIMITS.titleMin} characters.`);
@@ -145,22 +169,29 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
   };
 
   const inputCls =
-    'w-full px-3 py-2 text-sm bg-white/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-300/80 dark:border-white/15 rounded-xl focus:outline-none focus:border-blue-500';
+    'w-full min-h-[2.75rem] sm:min-h-[2.5rem] px-3 py-2 text-sm bg-white/95 dark:bg-slate-950/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300 border border-slate-300 dark:border-white/20 rounded-xl focus:outline-none focus:border-blue-600';
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="report-item-heading"
+      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="liquid-glass-elevated rounded-2xl max-w-2xl w-full p-6 my-8 space-y-5">
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-item-heading"
+        className="liquid-glass-elevated rounded-2xl max-w-2xl w-full p-5 sm:p-6 my-4 sm:my-8 space-y-5 modal-scroll-safe"
+      >
         <div className="flex items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <h2 id="report-item-heading" className="text-xl font-bold text-slate-900 dark:text-slate-100">
               Report a Lost or Found Item
             </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
               Details and photos automatically scan against active campus reports for possible matches.
             </p>
           </div>
@@ -168,32 +199,48 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close report form"
-            className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
+            className="min-w-[2.75rem] min-h-[2.75rem] sm:min-w-[2.5rem] sm:min-h-[2.5rem] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 dark:bg-slate-950/60 border border-slate-200/70 dark:border-white/10 rounded-xl">
+        <form onSubmit={handleSubmit} className="space-y-4" aria-busy={submitting || uploadingPhoto}>
+          <div
+            role="tablist"
+            aria-label="Report type"
+            className="grid grid-cols-2 gap-1 p-1 bg-slate-200/80 dark:bg-slate-950/70 border border-slate-300/70 dark:border-white/15 rounded-xl"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={type === 'lost'}
+              tabIndex={type === 'lost' ? 0 : -1}
+              onKeyDown={(e) =>
+                handleTablistKeyDown(e, ['lost', 'found'] as const, type, setType)
+              }
               onClick={() => setType('lost')}
-              className={`py-2 text-sm font-medium rounded-lg transition-colors ${
+              className={`min-h-[2.75rem] sm:min-h-[2.5rem] py-2 px-2 text-sm font-medium rounded-lg transition-colors ${
                 type === 'lost'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               I Lost Something
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={type === 'found'}
+              tabIndex={type === 'found' ? 0 : -1}
+              onKeyDown={(e) =>
+                handleTablistKeyDown(e, ['lost', 'found'] as const, type, setType)
+              }
               onClick={() => setType('found')}
-              className={`py-2 text-sm font-medium rounded-lg transition-colors ${
+              className={`min-h-[2.75rem] sm:min-h-[2.5rem] py-2 px-2 text-sm font-medium rounded-lg transition-colors ${
                 type === 'found'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               I Found Something
@@ -202,8 +249,8 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
-              <label htmlFor="item-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Item Title *
+              <label htmlFor="item-title" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+                Item Title <span className="text-slate-600 dark:text-slate-400">(required)</span>
               </label>
               <input
                 id="item-title"
@@ -219,8 +266,8 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
             </div>
 
             <div>
-              <label htmlFor="item-category" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Category *
+              <label htmlFor="item-category" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+                Category <span className="text-slate-600 dark:text-slate-400">(required)</span>
               </label>
               <select
                 id="item-category"
@@ -229,16 +276,16 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
                 className={inputCls}
               >
                 {ITEM_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
+                  <option key={cat} value={cat} className="dark:bg-slate-900">
+                    {translateCategory(cat)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label htmlFor="item-color" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Primary Color *
+              <label htmlFor="item-color" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+                Primary Color <span className="text-slate-600 dark:text-slate-400">(required)</span>
               </label>
               <input
                 id="item-color"
@@ -254,7 +301,7 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
             </div>
 
             <div>
-              <label htmlFor="item-brand" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor="item-brand" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
                 Brand / Model (Optional)
               </label>
               <input
@@ -269,8 +316,8 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
             </div>
 
             <div>
-              <label htmlFor="item-date" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Date {type === 'lost' ? 'Lost' : 'Found'} *
+              <label htmlFor="item-date" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+                Date {type === 'lost' ? 'Lost' : 'Found'} <span className="text-slate-600 dark:text-slate-400">(required)</span>
               </label>
               <input
                 id="item-date"
@@ -283,8 +330,8 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <label htmlFor="item-location" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Campus Location *
+              <label htmlFor="item-location" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+                Campus Location <span className="text-slate-600 dark:text-slate-400">(required)</span>
               </label>
               <select
                 id="item-location"
@@ -293,7 +340,7 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
                 className={inputCls}
               >
                 {CAMPUS_LOCATIONS.map((loc) => (
-                  <option key={loc} value={loc}>
+                  <option key={loc} value={loc} className="dark:bg-slate-900">
                     {loc}
                   </option>
                 ))}
@@ -301,8 +348,8 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <label htmlFor="item-description" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Description &amp; Context *
+              <label htmlFor="item-description" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
+                Description &amp; Context <span className="text-slate-600 dark:text-slate-400">(required)</span>
               </label>
               <textarea
                 id="item-description"
@@ -318,7 +365,7 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <label htmlFor="item-identifying" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor="item-identifying" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1">
                 Ownership Clue / Distinguishing Detail (Optional)
               </label>
               <input
@@ -333,14 +380,18 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+              <label htmlFor="item-photo-upload" className="block text-xs font-medium text-slate-800 dark:text-slate-200 mb-1.5">
                 Item Photo (Recommended for visual matching)
-              </span>
+              </label>
               <div className="flex flex-wrap items-center gap-4">
-                <label className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white/70 dark:bg-white/10 border border-slate-300/80 dark:border-white/15 rounded-xl hover:bg-white dark:hover:bg-white/15 cursor-pointer transition-colors">
+                <label
+                  htmlFor="item-photo-upload"
+                  className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-blue-600"
+                >
                   <Upload className="w-4 h-4" aria-hidden="true" />
                   <span>{uploadingPhoto ? 'Uploading photo...' : 'Choose Photo'}</span>
                   <input
+                    id="item-photo-upload"
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     onChange={handleFileChange}
@@ -351,8 +402,8 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
                   <div className="flex items-center gap-3">
                     <img
                       src={photoPreview}
-                      alt="Uploaded item preview"
-                      className="w-16 h-12 object-cover rounded-lg border border-slate-200 dark:border-white/15"
+                      alt={title ? `Preview of ${title}` : 'Uploaded item photo preview'}
+                      className="w-16 h-12 object-cover rounded-lg border border-slate-300 dark:border-white/20"
                     />
                     <button
                       type="button"
@@ -360,9 +411,9 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
                         setPhotoPreview('');
                         setUploadedPhotoUrl('');
                       }}
-                      className="text-xs text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                      className="min-h-[2.75rem] sm:min-h-[2.25rem] px-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-300 underline"
                     >
-                      Remove
+                      Remove photo
                     </button>
                   </div>
                 )}
@@ -371,23 +422,27 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-800 dark:text-red-300">
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="p-3 rounded-xl bg-red-500/10 border border-red-600/30 text-xs text-red-900 dark:text-red-200"
+            >
               {errorMsg}
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200/70 dark:border-white/10">
+          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200/80 dark:border-white/15">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white/70 dark:bg-white/10 border border-slate-300/80 dark:border-white/15 rounded-xl hover:bg-white dark:hover:bg-white/15"
+              className="min-h-[2.5rem] px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/85 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting || uploadingPhoto}
-              className="px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-500 disabled:opacity-50 transition-colors"
+              className="min-h-[2.5rem] px-5 py-2 text-sm font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600 disabled:opacity-50 transition-colors"
             >
               {submitting ? 'Posting & Scanning Matches...' : `Post ${type === 'lost' ? 'Lost' : 'Found'} Item`}
             </button>

@@ -11,8 +11,9 @@ import {
   Search,
   Sparkles,
   User as UserIcon,
+  WifiOff,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db } from './firebase';
 import {
   AppView,
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -39,8 +40,12 @@ import { ClaimsView } from './components/ClaimsView';
 import { AlertsView } from './components/AlertsView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { VoiceNavigator } from './components/VoiceNavigator';
+import { useLocalization } from './i18n/localization';
+import { handleTablistKeyDown } from './hooks/useTablistKeyboard';
+import { readLocalCache, writeLocalCache } from './utils/network';
 
 export default function App() {
+  const { t, formatNumber, formatPercent, formatDateISO, translateCategory } = useLocalization();
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
@@ -51,12 +56,22 @@ export default function App() {
   const [reportModalType, setReportModalType] = useState<'lost' | 'found' | null>(null);
   const [selectedItem, setSelectedItem] = useState<CampusItem | null>(null);
 
-  const [items, setItems] = useState<CampusItem[]>([]);
-  const [itemsLoading, setItemsLoading] = useState(true);
+  const [items, setItems] = useState<CampusItem[]>(
+    () => readLocalCache<CampusItem[]>('campusfind_cached_items') || []
+  );
+  const [itemsLoading, setItemsLoading] = useState(
+    () => !(readLocalCache<CampusItem[]>('campusfind_cached_items')?.length)
+  );
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
   const [matches, setMatches] = useState<ItemMatch[]>([]);
   const [claims, setClaims] = useState<ClaimRequest[]>([]);
   const [notifications, setNotifications] = useState<NotificationLog[]>([]);
-  const [announcements, setAnnouncements] = useState<CampusAnnouncement[]>([]);
+  const [announcements, setAnnouncements] = useState<CampusAnnouncement[]>(
+    () => readLocalCache<CampusAnnouncement[]>('campusfind_cached_announcements') || []
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'lost' | 'found' | 'returned'>('all');
@@ -91,6 +106,18 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('high-contrast', highContrast);
   }, [highContrast]);
+
+  // Monitor network connectivity for graceful offline/slow-network notices
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   // Auth listener & profile sync
   useEffect(() => {
@@ -143,7 +170,7 @@ export default function App() {
     }
   }, [authReady, activeView, isAdmin]);
 
-  // Public Campus Items & Announcements listeners
+  // Public Campus Items & Announcements listeners (with local cache & non-fatal network fallback)
   useEffect(() => {
     const itemsQuery = query(
       collection(db, 'items'),
@@ -157,11 +184,17 @@ export default function App() {
           .map((d) => d.data() as CampusItem)
           .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
         setItems(list);
+        writeLocalCache('campusfind_cached_items', list);
+        setCatalogError(null);
         setItemsLoading(false);
       },
       (error) => {
         setItemsLoading(false);
-        handleFirestoreError(error, OperationType.LIST, 'items');
+        setCatalogError(
+          error instanceof Error
+            ? `Unable to sync live campus items (${error.message}). Showing any saved items.`
+            : 'Unable to sync live campus items right now. Please check your internet connection.'
+        );
       }
     );
 
@@ -177,9 +210,10 @@ export default function App() {
           .map((d) => d.data() as CampusAnnouncement)
           .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
         setAnnouncements(list);
+        writeLocalCache('campusfind_cached_announcements', list);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'announcements');
+      () => {
+        // Keep cached announcements if offline or temporarily unreachable
       }
     );
 
@@ -212,7 +246,7 @@ export default function App() {
                 .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt))
             );
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'matches')
+          (err) => setCatalogError(`Unable to sync matches (${err.message}).`)
         )
       );
       unsubs.push(
@@ -225,7 +259,7 @@ export default function App() {
                 .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt))
             );
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'claims')
+          (err) => setCatalogError(`Unable to sync claims (${err.message}).`)
         )
       );
       unsubs.push(
@@ -238,7 +272,7 @@ export default function App() {
                 .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt))
             );
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+          (err) => setCatalogError(`Unable to sync notifications (${err.message}).`)
         )
       );
     } else {
@@ -257,7 +291,7 @@ export default function App() {
             lostMatches = snap.docs.map((d) => d.data() as ItemMatch);
             mergeMatches();
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'matches')
+          (err) => setCatalogError(`Unable to sync matches (${err.message}).`)
         )
       );
       unsubs.push(
@@ -267,7 +301,7 @@ export default function App() {
             foundMatches = snap.docs.map((d) => d.data() as ItemMatch);
             mergeMatches();
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'matches')
+          (err) => setCatalogError(`Unable to sync matches (${err.message}).`)
         )
       );
 
@@ -290,7 +324,7 @@ export default function App() {
             asClaimant = snap.docs.map((d) => d.data() as ClaimRequest);
             mergeClaims();
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'claims')
+          (err) => setCatalogError(`Unable to sync claims (${err.message}).`)
         )
       );
       unsubs.push(
@@ -300,7 +334,7 @@ export default function App() {
             asFinder = snap.docs.map((d) => d.data() as ClaimRequest);
             mergeClaims();
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'claims')
+          (err) => setCatalogError(`Unable to sync claims (${err.message}).`)
         )
       );
 
@@ -323,7 +357,7 @@ export default function App() {
             directNotifs = snap.docs.map((d) => d.data() as NotificationLog);
             mergeNotifs();
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+          (err) => setCatalogError(`Unable to sync alerts (${err.message}).`)
         )
       );
       unsubs.push(
@@ -333,7 +367,9 @@ export default function App() {
             campusNotifs = snap.docs.map((d) => d.data() as NotificationLog);
             mergeNotifs();
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+          () => {
+            // Keep UI responsive even if campus notifications fail transiently
+          }
         )
       );
     }
@@ -385,6 +421,10 @@ export default function App() {
   }, [items, matches]);
 
   const handleOpenReport = (type: 'lost' | 'found') => {
+    if (!isOnline) {
+      setStatusBanner(t.offlineNotice);
+      return;
+    }
     if (!isVerified) {
       setShowAuthModal(true);
       return;
@@ -453,84 +493,93 @@ export default function App() {
 
   return (
     <div className="min-h-screen liquid-canvas text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
+      <a href="#main-content" className="skip-link">
+        {t.skipToMain}
+      </a>
+
       {/* Strict 3-Zone Top Bar Contract with Liquid Glass Frost */}
-      <header className="sticky top-0 z-30 border-b border-white/60 dark:border-white/10 bg-white/65 dark:bg-slate-950/65 backdrop-blur-xl shadow-[inset_0_-1px_0_0_rgba(15,23,42,0.06)] dark:shadow-[inset_0_-1px_0_0_rgba(255,255,255,0.08)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 border-b border-white/70 dark:border-white/15 bg-white/85 dark:bg-slate-950/85 backdrop-blur-xl shadow-[inset_0_-1px_0_0_rgba(15,23,42,0.06)] dark:shadow-[inset_0_-1px_0_0_rgba(255,255,255,0.08)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[4rem] flex items-center justify-between gap-3 sm:gap-6">
           {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
             onClick={() => setActiveView('browse')}
-            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            className="min-h-[2.75rem] sm:min-h-[2.5rem] px-1 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white shrink-0 rounded-lg"
           >
-            CampusFind
+            {t.brandName}
           </button>
 
-          {/* Zone 2: Clean single-line nav links */}
-          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6 text-sm font-medium">
+          {/* Zone 2: Clean nav links (flexible wrapping for longer locales) */}
+          <nav aria-label="Primary navigation" className="hidden md:flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-medium min-w-0">
             <button
               type="button"
+              aria-current={activeView === 'browse' ? 'page' : undefined}
               onClick={() => setActiveView('browse')}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[2.5rem] py-1 border-b-2 transition-colors leading-snug ${
                 activeView === 'browse'
-                  ? 'border-blue-600 dark:border-blue-400 text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'border-blue-700 dark:border-blue-400 text-slate-900 dark:text-white font-semibold'
+                  : 'border-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              Browse
+              {t.navBrowse}
             </button>
             <button
               type="button"
+              aria-current={activeView === 'my-items' ? 'page' : undefined}
               onClick={() => {
                 if (!user) setShowAuthModal(true);
                 else setActiveView('my-items');
               }}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[2.5rem] py-1 border-b-2 transition-colors leading-snug ${
                 activeView === 'my-items'
-                  ? 'border-blue-600 dark:border-blue-400 text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'border-blue-700 dark:border-blue-400 text-slate-900 dark:text-white font-semibold'
+                  : 'border-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              My Items
+              {t.navMyItems}
             </button>
             <button
               type="button"
+              aria-current={activeView === 'claims' ? 'page' : undefined}
               onClick={() => {
                 if (!user) setShowAuthModal(true);
                 else setActiveView('claims');
               }}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[2.5rem] py-1 border-b-2 transition-colors leading-snug ${
                 activeView === 'claims'
-                  ? 'border-blue-600 dark:border-blue-400 text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'border-blue-700 dark:border-blue-400 text-slate-900 dark:text-white font-semibold'
+                  : 'border-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              Claims
+              {t.navClaims}
             </button>
             <button
               type="button"
+              aria-current={activeView === 'alerts' ? 'page' : undefined}
               onClick={() => {
                 if (!user) setShowAuthModal(true);
                 else setActiveView('alerts');
               }}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[2.5rem] py-1 border-b-2 transition-colors leading-snug ${
                 activeView === 'alerts'
-                  ? 'border-blue-600 dark:border-blue-400 text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'border-blue-700 dark:border-blue-400 text-slate-900 dark:text-white font-semibold'
+                  : 'border-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              Alerts
+              {t.navAlerts}
             </button>
             {isAdmin && (
               <button
                 type="button"
+                aria-current={activeView === 'admin' ? 'page' : undefined}
                 onClick={() => setActiveView('admin')}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[2.5rem] py-1 border-b-2 transition-colors leading-snug ${
                   activeView === 'admin'
-                    ? 'border-blue-600 dark:border-blue-400 text-slate-900 dark:text-white'
-                    : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    ? 'border-blue-700 dark:border-blue-400 text-slate-900 dark:text-white font-semibold'
+                    : 'border-transparent text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                Admin
+                {t.navAdmin}
               </button>
             )}
           </nav>
@@ -541,19 +590,19 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleOpenReport('lost')}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0 shadow-sm"
+                className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600 transition-colors shadow-sm text-center leading-snug"
               >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                Report Item
+                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{t.reportItem}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowAuthModal(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-blue-600 rounded-xl hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-blue-700 rounded-xl hover:bg-slate-800 dark:hover:bg-blue-600 transition-colors text-center leading-snug"
               >
-                <LogIn className="w-4 h-4" aria-hidden="true" />
-                {user ? 'Verify Email' : 'Sign In'}
+                <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{user ? t.verifyEmail : t.signIn}</span>
               </button>
             )}
           </div>
@@ -562,49 +611,51 @@ export default function App() {
         {/* Mobile navigation row */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden flex items-center gap-4 px-4 py-2 border-t border-slate-200/50 dark:border-white/10 overflow-x-auto text-xs font-medium"
+          className="md:hidden flex items-center gap-2 px-4 py-1.5 border-t border-slate-200/70 dark:border-white/15 overflow-x-auto text-xs font-medium"
         >
           {(['browse', 'my-items', 'claims', 'alerts'] as AppView[]).map((viewKey) => (
             <button
               key={viewKey}
               type="button"
+              aria-current={activeView === viewKey ? 'page' : undefined}
               onClick={() => {
                 if (viewKey !== 'browse' && !user) setShowAuthModal(true);
                 else setActiveView(viewKey);
               }}
-              className={`whitespace-nowrap shrink-0 py-1 ${
+              className={`min-h-[2.75rem] px-3 whitespace-nowrap shrink-0 rounded-lg ${
                 activeView === viewKey
-                  ? 'text-blue-600 dark:text-blue-400 font-semibold'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'text-blue-700 dark:text-blue-300 font-semibold underline underline-offset-4'
+                  : 'text-slate-700 dark:text-slate-200'
               }`}
             >
               {viewKey === 'browse'
-                ? 'Browse'
+                ? t.navBrowse
                 : viewKey === 'my-items'
-                  ? 'My Items'
+                  ? t.navMyItems
                   : viewKey === 'claims'
-                    ? 'Claims'
-                    : 'Alerts'}
+                    ? t.navClaims
+                    : t.navAlerts}
             </button>
           ))}
           {isAdmin && (
             <button
               type="button"
+              aria-current={activeView === 'admin' ? 'page' : undefined}
               onClick={() => setActiveView('admin')}
-              className={`whitespace-nowrap shrink-0 py-1 ${
+              className={`min-h-[2.75rem] px-3 whitespace-nowrap shrink-0 rounded-lg ${
                 activeView === 'admin'
-                  ? 'text-blue-600 dark:text-blue-400 font-semibold'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'text-blue-700 dark:text-blue-300 font-semibold underline underline-offset-4'
+                  : 'text-slate-700 dark:text-slate-200'
               }`}
             >
-              Admin
+              {t.navAdmin}
             </button>
           )}
         </nav>
       </header>
 
       {/* Main Content Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main id="main-content" tabIndex={-1} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 focus:outline-none">
         {/* Voice, Dark Mode & Accessibility Bar */}
         <VoiceNavigator
           isAdmin={isAdmin}
@@ -628,89 +679,123 @@ export default function App() {
         />
 
         {/* Workspace Account & Quick Action Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-300">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-200">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
             {user ? (
-              <div className="flex items-center gap-2">
-                <UserIcon className="w-4 h-4 text-slate-400 dark:text-slate-500" aria-hidden="true" />
-                <span className="font-medium text-slate-900 dark:text-slate-100">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <UserIcon className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
+                <span className="font-medium text-slate-900 dark:text-slate-100 wrap-anywhere">
                   {profile?.displayName || user.displayName || user.email}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>{isAdmin ? 'Campus Administrator' : 'Student Account'}</span>
+                <span>{isAdmin ? t.campusAdmin : t.studentAccount}</span>
                 {!isVerified && (
                   <>
                     <span aria-hidden="true">·</span>
                     <button
                       type="button"
                       onClick={() => setShowAuthModal(true)}
-                      className="text-amber-700 dark:text-amber-400 font-semibold underline"
+                      className="min-h-[2.75rem] sm:min-h-[2.25rem] text-amber-800 dark:text-amber-300 font-semibold underline"
                     >
-                      Verification Required
+                      {t.verificationRequired}
                     </button>
                   </>
                 )}
               </div>
             ) : (
-              <span>Browsing Oakridge Campus Lost &amp; Found. Sign in to report items or claim returns.</span>
+              <span className="wrap-anywhere">{t.guestBanner}</span>
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {isVerified && (
               <button
                 type="button"
                 onClick={() => handleOpenReport('found')}
-                className="text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white font-medium underline underline-offset-4"
+                className="min-h-[2.75rem] sm:min-h-[2.25rem] text-slate-800 dark:text-slate-100 hover:text-blue-700 dark:hover:text-blue-300 font-medium underline underline-offset-4"
               >
-                Post a Found Item
+                {t.postFoundItem}
               </button>
             )}
             {user && (
               <button
                 type="button"
                 onClick={() => signOut(auth)}
-                className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                className="min-h-[2.75rem] sm:min-h-[2.25rem] inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white"
               >
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                Sign Out
+                <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{t.signOut}</span>
               </button>
             )}
           </div>
         </div>
 
+        {/* Offline Connection Notice */}
+        {!isOnline && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="liquid-glass rounded-2xl px-4 py-3 flex items-center gap-3 text-sm text-amber-950 dark:text-amber-100 border-amber-500/40"
+          >
+            <WifiOff className="w-4 h-4 text-amber-800 dark:text-amber-300 shrink-0" aria-hidden="true" />
+            <span className="wrap-anywhere">{t.offlineNotice}</span>
+          </div>
+        )}
+
+        {/* Catalog Loading Error Alert */}
+        {catalogError && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="liquid-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-4 text-sm text-red-900 dark:text-red-100 border-red-500/40"
+          >
+            <span className="min-w-0 wrap-anywhere">{catalogError}</span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="min-h-[2.75rem] sm:min-h-[2.25rem] px-3 py-1 text-xs font-medium text-white bg-red-700 rounded-lg hover:bg-red-600 shrink-0"
+            >
+              {t.retry}
+            </button>
+          </div>
+        )}
+
         {/* Status Feedback Banner */}
         {statusBanner && (
           <div
             role="status"
-            className="liquid-glass rounded-2xl px-4 py-3 flex items-center justify-between gap-4 text-sm text-blue-950 dark:text-blue-100 border-blue-400/40 dark:border-blue-400/30"
+            aria-live="polite"
+            className="liquid-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-4 text-sm text-blue-950 dark:text-blue-100 border-blue-500/40"
           >
-            <span>{statusBanner}</span>
+            <span className="min-w-0 wrap-anywhere">{statusBanner}</span>
             <button
               type="button"
               onClick={() => setStatusBanner(null)}
-              className="text-xs font-medium text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-white shrink-0"
+              className="min-h-[2.75rem] sm:min-h-[2.25rem] px-2 text-xs font-medium text-blue-800 dark:text-blue-200 hover:text-blue-950 dark:hover:text-white shrink-0 underline"
             >
-              Dismiss
+              {t.dismiss}
             </button>
           </div>
         )}
 
         {/* Latest Campus Announcement Strip */}
         {latestAnnouncement && activeView === 'browse' && (
-          <div className="liquid-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs sm:text-sm text-slate-800 dark:text-slate-200">
+          <section
+            aria-label="Latest campus announcement"
+            className="liquid-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="text-xs sm:text-sm text-slate-800 dark:text-slate-200 min-w-0 wrap-anywhere">
               <span
-                className={`font-semibold mr-2 ${
+                className={`font-semibold me-2 ${
                   latestAnnouncement.priority === 'urgent'
-                    ? 'text-red-700 dark:text-red-400'
-                    : 'text-blue-700 dark:text-blue-400'
+                    ? 'text-red-800 dark:text-red-300'
+                    : 'text-blue-800 dark:text-blue-300'
                 }`}
               >
                 {latestAnnouncement.priority === 'urgent' ? 'Urgent Campus Notice:' : 'Campus Notice:'}
               </span>
               <span className="font-medium">{latestAnnouncement.title}</span>
-              <span className="text-slate-500 dark:text-slate-400 ml-2">— {latestAnnouncement.body}</span>
+              <span className="text-slate-700 dark:text-slate-300 ms-2">— {latestAnnouncement.body}</span>
             </div>
             <button
               type="button"
@@ -718,25 +803,25 @@ export default function App() {
                 if (!user) setShowAuthModal(true);
                 else setActiveView('alerts');
               }}
-              className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 whitespace-nowrap"
+              className="min-h-[2.75rem] sm:min-h-[2.25rem] text-xs font-medium text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-200 underline underline-offset-4 shrink-0"
             >
-              View All Alerts
+              {t.viewAllAlerts}
             </button>
-          </div>
+          </section>
         )}
 
         {/* VIEW 1: BROWSE CATALOG */}
         {activeView === 'browse' && (
           <div className="space-y-6">
             {/* Hero Summary & 4-Column KPI Row */}
-            <section className="liquid-glass rounded-2xl p-6 space-y-6">
+            <section aria-labelledby="hero-heading" className="liquid-glass rounded-2xl p-5 sm:p-6 space-y-6">
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-                <div className="max-w-2xl space-y-2">
-                  <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight text-balance">
-                    Recover lost campus belongings with automated visual matching and verified pickup handoffs
+                <div className="max-w-2xl space-y-2 min-w-0">
+                  <h1 id="hero-heading" className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight text-balance wrap-anywhere">
+                    {t.heroTitle}
                   </h1>
-                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Post missing or found school items with photos, get ranked similarity matches automatically, and confirm returns at the campus desk using a 6-character code.
+                  <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed wrap-anywhere">
+                    {t.heroSubtitle}
                   </p>
                 </div>
 
@@ -744,156 +829,195 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleOpenReport('lost')}
-                    className="px-4 py-2.5 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-500 transition-colors whitespace-nowrap shadow-sm"
+                    className="min-h-[2.75rem] px-4 py-2.5 text-sm font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600 transition-colors shadow-sm text-center leading-snug"
                   >
-                    Report Lost Item
+                    {t.reportLost}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOpenReport('found')}
-                    className="px-4 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/75 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 rounded-xl hover:bg-white dark:hover:bg-white/15 transition-colors whitespace-nowrap"
+                    className="min-h-[2.75rem] px-4 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15 transition-colors text-center leading-snug"
                   >
-                    Report Found Item
+                    {t.reportFound}
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-slate-200/70 dark:border-white/10">
-                <div>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                    Open Lost Reports
-                  </span>
-                  <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                    {kpiStats.activeLost}
-                  </span>
+              <dl
+                aria-label="Campus recovery summary"
+                className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-slate-200/80 dark:border-white/15"
+              >
+                <div className="min-w-0">
+                  <dt className="text-xs text-slate-600 dark:text-slate-300 block wrap-anywhere">
+                    {t.kpiOpenLost}
+                  </dt>
+                  <dd className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                    {formatNumber(kpiStats.activeLost)}
+                  </dd>
                 </div>
-                <div>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                    Found Items Awaiting Claim
-                  </span>
-                  <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                    {kpiStats.activeFound}
-                  </span>
+                <div className="min-w-0">
+                  <dt className="text-xs text-slate-600 dark:text-slate-300 block wrap-anywhere">
+                    {t.kpiFoundAwaiting}
+                  </dt>
+                  <dd className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                    {formatNumber(kpiStats.activeFound)}
+                  </dd>
                 </div>
-                <div>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                    Items Returned
-                  </span>
-                  <span className="text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {kpiStats.returned}
-                  </span>
+                <div className="min-w-0">
+                  <dt className="text-xs text-slate-600 dark:text-slate-300 block wrap-anywhere">
+                    {t.kpiReturned}
+                  </dt>
+                  <dd className="text-2xl font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
+                    {formatNumber(kpiStats.returned)}
+                  </dd>
                 </div>
-                <div>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
-                    Active Match Suggestions
-                  </span>
-                  <span className="text-2xl font-bold text-blue-700 dark:text-blue-400 tabular-nums">
-                    {kpiStats.activeMatches}
-                  </span>
+                <div className="min-w-0">
+                  <dt className="text-xs text-slate-600 dark:text-slate-300 block wrap-anywhere">
+                    {t.kpiActiveMatches}
+                  </dt>
+                  <dd className="text-2xl font-bold text-blue-700 dark:text-blue-300 tabular-nums">
+                    {formatNumber(kpiStats.activeMatches)}
+                  </dd>
                 </div>
-              </div>
+              </dl>
             </section>
 
             {/* Search & Filter Toolbar */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1 p-1 liquid-glass rounded-xl">
-                  {(['all', 'lost', 'found', 'returned'] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setTypeFilter(tab)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors capitalize whitespace-nowrap ${
-                        typeFilter === tab
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {tab === 'all' ? 'All Items' : tab}
-                    </button>
-                  ))}
+            <section aria-label="Search and filter catalog" className="space-y-2">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <div
+                    role="tablist"
+                    aria-label="Filter items by status or type"
+                    className="flex flex-wrap items-center gap-1 p-1 liquid-glass rounded-xl"
+                  >
+                    {(['all', 'lost', 'found', 'returned'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        role="tab"
+                        aria-selected={typeFilter === tab}
+                        tabIndex={typeFilter === tab ? 0 : -1}
+                        onKeyDown={(e) =>
+                          handleTablistKeyDown(
+                            e,
+                            ['all', 'lost', 'found', 'returned'] as const,
+                            typeFilter,
+                            setTypeFilter
+                          )
+                        }
+                        onClick={() => setTypeFilter(tab)}
+                        className={`min-h-[2.75rem] sm:min-h-[2.25rem] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                          typeFilter === tab
+                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {tab === 'all'
+                          ? t.allItems
+                          : tab === 'lost'
+                            ? t.lost
+                            : tab === 'found'
+                              ? t.found
+                              : t.returned}
+                      </button>
+                    ))}
+                  </div>
+
+                  <select
+                    aria-label="Filter by item category"
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value as 'all' | ItemCategory)}
+                    className="min-h-[2.75rem] sm:min-h-[2.5rem] px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 liquid-glass rounded-xl focus:outline-none focus:border-blue-600"
+                  >
+                    <option value="all" className="dark:bg-slate-900">{t.allCategories}</option>
+                    {ITEM_CATEGORIES.map((c) => (
+                      <option key={c} value={c} className="dark:bg-slate-900">
+                        {translateCategory(c)}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                <select
-                  aria-label="Filter by item category"
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value as 'all' | ItemCategory)}
-                  className="px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 liquid-glass rounded-xl focus:outline-none focus:border-blue-500"
-                >
-                  <option value="all" className="dark:bg-slate-900">All Categories</option>
-                  {ITEM_CATEGORIES.map((c) => (
-                    <option key={c} value={c} className="dark:bg-slate-900">
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative w-full md:w-80">
+                  <Search
+                    className="w-4 h-4 text-slate-600 dark:text-slate-300 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t.searchPlaceholder}
+                    aria-label={t.searchAria}
+                    className="w-full min-h-[2.75rem] sm:min-h-[2.5rem] ps-9 pe-3 py-2 text-sm liquid-glass rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
               </div>
-
-              <div className="relative w-full md:w-80">
-                <Search
-                  className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search title, color, brand, location..."
-                  aria-label="Search campus lost and found items"
-                  className="w-full pl-9 pr-3 py-2 text-sm liquid-glass rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                />
-              </div>
-            </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300" aria-live="polite">
+                {itemsLoading
+                  ? t.loadingCatalog
+                  : `${formatNumber(filteredItems.length)} / ${formatNumber(items.length)}`}
+              </p>
+            </section>
 
             {/* Catalog Grid */}
             {itemsLoading ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div
+                role="status"
+                aria-busy="true"
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+              >
+                <span className="sr-only">{t.loadingCatalog}</span>
                 {[1, 2, 3].map((n) => (
-                  <div key={n} className="liquid-glass rounded-2xl overflow-hidden animate-pulse">
-                    <div className="h-48 bg-slate-200/70 dark:bg-white/10" />
+                  <div key={n} aria-hidden="true" className="liquid-glass rounded-2xl overflow-hidden animate-pulse">
+                    <div className="h-48 bg-slate-200/80 dark:bg-white/10" />
                     <div className="p-4 space-y-2.5">
-                      <div className="h-3 w-32 bg-slate-200/70 dark:bg-white/10 rounded" />
-                      <div className="h-5 w-3/4 bg-slate-200/70 dark:bg-white/10 rounded" />
-                      <div className="h-4 w-full bg-slate-100/70 dark:bg-white/5 rounded" />
+                      <div className="h-3 w-32 bg-slate-200/80 dark:bg-white/10 rounded" />
+                      <div className="h-5 w-3/4 bg-slate-200/80 dark:bg-white/10 rounded" />
+                      <div className="h-4 w-full bg-slate-200/60 dark:bg-white/5 rounded" />
                     </div>
                   </div>
                 ))}
               </div>
             ) : filteredItems.length === 0 ? (
-              <div className="liquid-glass rounded-2xl p-10 text-center space-y-4">
+              <section aria-label="Empty catalog state" className="liquid-glass rounded-2xl p-8 sm:p-10 text-center space-y-4">
                 <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   {items.length === 0
                     ? 'Campus Lost & Found Catalog Is Ready'
                     : 'No Matching Items Found'}
                 </h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
                   {items.length === 0
-                    ? 'Post your first lost or found report, or load the sample campus catalog to explore smart matching and verified pickup claims.'
-                    : 'Try clearing your search term or switching category and status filters.'}
+                    ? 'Post your first lost or found item, or load sample school items to explore automatic matching and pickup codes.'
+                    : 'Try clearing your search or changing the status and category filters.'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3">
                   {items.length === 0 && (
                     <button
                       type="button"
-                      disabled={seedingSamples}
+                      disabled={seedingSamples || !isOnline}
                       onClick={handleSeedSamples}
-                      className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/75 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 rounded-xl hover:bg-white dark:hover:bg-white/15"
+                      className="min-h-[2.75rem] sm:min-h-[2.5rem] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 bg-white/90 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl hover:bg-white dark:hover:bg-white/15 disabled:opacity-50"
                     >
-                      <Database className="w-4 h-4" aria-hidden="true" />
-                      {seedingSamples ? 'Loading Samples...' : 'Load Sample Campus Items'}
+                      <Database className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{seedingSamples ? 'Loading Samples...' : 'Load Sample Campus Items'}</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => handleOpenReport('lost')}
-                    className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-500"
+                    className="min-h-[2.75rem] sm:min-h-[2.5rem] px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600"
                   >
-                    Post Lost or Found Item
+                    {t.reportItem}
                   </button>
                 </div>
-              </div>
+              </section>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              <section
+                aria-label="Campus lost and found items"
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+              >
                 {filteredItems.map((item) => {
                   const itemMatches = matches.filter(
                     (m) =>
@@ -908,91 +1032,94 @@ export default function App() {
                   return (
                     <article
                       key={item.id}
-                      className="liquid-glass rounded-2xl overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5"
+                      className="liquid-glass rounded-2xl overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5 min-w-0"
                     >
                       <div>
                         <button
                           type="button"
                           onClick={() => setSelectedItem(item)}
-                          className="w-full text-left block"
+                          aria-label={`${t.inspect}: ${item.title}`}
+                          className="w-full text-start block"
                         >
                           <ItemImage
                             src={item.photoUrl}
-                            alt={item.title}
+                            alt={`${item.type === 'lost' ? t.lost : t.found}: ${item.title}`}
                             category={item.category}
                             className="w-full h-48 object-cover"
                           />
                         </button>
 
                         <div className="p-4 space-y-2">
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                             <span
                               className={
                                 item.type === 'lost'
-                                  ? 'font-semibold text-amber-700 dark:text-amber-400'
-                                  : 'font-semibold text-emerald-700 dark:text-emerald-400'
+                                  ? 'font-semibold text-amber-800 dark:text-amber-300'
+                                  : 'font-semibold text-emerald-800 dark:text-emerald-300'
                               }
                             >
-                              {item.type === 'lost' ? 'Lost' : 'Found'}
+                              {item.type === 'lost' ? t.lost : t.found}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span>{item.category}</span>
+                            <span>{translateCategory(item.category)}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{item.dateOccurred}</span>
+                            <time dateTime={item.dateOccurred} className="tabular-nums">
+                              {formatDateISO(item.dateOccurred)}
+                            </time>
                             {item.status !== 'open' && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="font-medium text-slate-700 dark:text-slate-200 capitalize">
+                                <span className="font-medium text-slate-800 dark:text-slate-100 capitalize">
                                   {item.status.replace('_', ' ')}
                                 </span>
                               </>
                             )}
                           </div>
 
-                          <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug">
+                          <h2 className="text-base font-bold text-slate-900 dark:text-white leading-snug wrap-anywhere">
                             <button
                               type="button"
                               onClick={() => setSelectedItem(item)}
-                              className="text-left hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+                              className="text-start hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
                             >
                               {item.title}
                             </button>
-                          </h3>
+                          </h2>
 
-                          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                          <p className="text-xs text-slate-700 dark:text-slate-200 line-clamp-2 leading-relaxed wrap-anywhere">
                             {item.description}
                           </p>
                         </div>
                       </div>
 
-                      <div className="px-4 py-3 border-t border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 truncate">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{item.location}</span>
+                      <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 min-w-0 flex-1">
+                          <MapPin className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
+                          <span className="wrap-anywhere">{item.location}</span>
                         </span>
 
                         {topScore !== null ? (
                           <button
                             type="button"
                             onClick={() => setSelectedItem(item)}
-                            className="font-mono font-semibold text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0 tabular-nums"
+                            className="min-h-[2.75rem] sm:min-h-[2.25rem] px-2 font-mono font-semibold text-blue-700 dark:text-blue-300 hover:underline shrink-0 tabular-nums"
                           >
-                            {topScore}% Match
+                            {formatPercent(topScore)} {t.matchSuffix}
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => setSelectedItem(item)}
-                            className="font-medium text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 whitespace-nowrap shrink-0"
+                            className="min-h-[2.75rem] sm:min-h-[2.25rem] px-2 font-medium text-slate-800 dark:text-slate-100 hover:text-blue-700 dark:hover:text-blue-300 shrink-0"
                           >
-                            Inspect
+                            {t.inspect}
                           </button>
                         )}
                       </div>
                     </article>
                   );
                 })}
-              </div>
+              </section>
             )}
           </div>
         )}
@@ -1001,34 +1128,34 @@ export default function App() {
         {activeView === 'my-items' && user && (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                  My Items &amp; Suggested Matches
+                  {t.myItemsHeading}
                 </h1>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  Track your posted items and review automatic similarity matches found across campus.
+                <p className="text-sm text-slate-600 dark:text-slate-300 wrap-anywhere">
+                  {t.myItemsSubheading}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => handleOpenReport('lost')}
-                className="px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-500"
+                className="min-h-[2.75rem] sm:min-h-[2.5rem] px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-600"
               >
-                Post New Item
+                {t.postNewItem}
               </button>
             </div>
 
-            <section className="liquid-glass rounded-2xl p-5 space-y-4">
+            <section aria-labelledby="suggested-matches-heading" className="liquid-glass rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Suggested Match Results ({mySuggestedMatches.length})
+                <Sparkles className="w-4 h-4 text-blue-700 dark:text-blue-300 shrink-0" aria-hidden="true" />
+                <h2 id="suggested-matches-heading" className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  {t.suggestedMatchesHeading} ({formatNumber(mySuggestedMatches.length)})
                 </h2>
               </div>
 
               {mySuggestedMatches.length === 0 ? (
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  No suggested matches yet. When you post a lost or found item, CampusFind automatically compares photos and descriptions against active campus items.
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  No suggested matches yet. When you post a lost or found item, CampusFind compares photos and descriptions against active campus reports.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1039,20 +1166,20 @@ export default function App() {
                       m.lostOwnerId === user.uid ? foundItem || lostItem : lostItem || foundItem;
 
                     return (
-                      <div
+                      <article
                         key={m.id}
-                        className="border border-slate-200/80 dark:border-white/10 rounded-xl p-4 space-y-3 bg-white/55 dark:bg-white/5"
+                        className="border border-slate-300/70 dark:border-white/15 rounded-xl p-4 space-y-3 bg-white/70 dark:bg-white/5 min-w-0"
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                              <span className="font-mono font-bold text-blue-700 dark:text-blue-400 tabular-nums">
-                                {m.score}% Similarity Score
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                              <span className="font-mono font-bold text-blue-700 dark:text-blue-300 tabular-nums">
+                                {formatPercent(m.score)} {t.matchSuffix}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className="capitalize">{m.status}</span>
                             </div>
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-1">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-1 wrap-anywhere">
                               {m.lostTitle} ↔ {m.foundTitle}
                             </h3>
                           </div>
@@ -1060,75 +1187,75 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => setSelectedItem(targetToInspect)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-500 whitespace-nowrap shrink-0"
+                              className="min-h-[2.75rem] sm:min-h-[2.25rem] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-600 shrink-0"
                             >
-                              Review &amp; Claim
-                              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Review &amp; Claim</span>
+                              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" aria-hidden="true" />
                             </button>
                           )}
                         </div>
 
-                        <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-1 list-disc list-inside">
+                        <ul className="text-xs text-slate-700 dark:text-slate-200 space-y-1 list-disc list-inside wrap-anywhere">
                           {m.reasons.map((r, idx) => (
                             <li key={idx}>{r}</li>
                           ))}
                         </ul>
 
                         {m.status === 'suggested' && (
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               onClick={() => handleUpdateMatch(m.id, 'confirmed')}
-                              className="px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 rounded-lg"
+                              className="min-h-[2.75rem] sm:min-h-[2.25rem] px-3 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-200 bg-emerald-500/15 border border-emerald-600/35 rounded-lg hover:bg-emerald-500/25"
                             >
-                              Confirm Possible Match
+                              Confirm Match
                             </button>
                             <button
                               type="button"
                               onClick={() => handleUpdateMatch(m.id, 'dismissed')}
-                              className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white/70 dark:bg-white/10 border border-slate-200/80 dark:border-white/10 rounded-lg"
+                              className="min-h-[2.75rem] sm:min-h-[2.25rem] px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 bg-white/85 dark:bg-white/10 border border-slate-300 dark:border-white/15 rounded-lg hover:bg-white dark:hover:bg-white/15"
                             >
                               Not My Item
                             </button>
                           </div>
                         )}
-                      </div>
+                      </article>
                     );
                   })}
                 </div>
               )}
             </section>
 
-            <section className="space-y-3">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Your Posted Reports ({myItems.length})
+            <section aria-labelledby="posted-reports-heading" className="space-y-3">
+              <h2 id="posted-reports-heading" className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                {t.yourReportsHeading} ({formatNumber(myItems.length)})
               </h2>
               {myItems.length === 0 ? (
-                <div className="liquid-glass rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                <div className="liquid-glass rounded-2xl p-8 text-center text-sm text-slate-600 dark:text-slate-300">
                   You haven't posted any lost or found items yet.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {myItems.map((item) => (
-                    <div key={item.id} className="liquid-glass rounded-2xl p-4 space-y-2">
-                      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <article key={item.id} className="liquid-glass rounded-2xl p-4 space-y-2 min-w-0">
+                      <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
                         <span className="font-semibold capitalize text-slate-800 dark:text-slate-200">
-                          {item.type}
+                          {item.type === 'lost' ? t.lost : t.found}
                         </span>
                         <span className="capitalize">{item.status.replace('_', ' ')}</span>
                       </div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 wrap-anywhere">
                         {item.title}
                       </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300">{item.location}</p>
+                      <p className="text-xs text-slate-700 dark:text-slate-200 wrap-anywhere">{item.location}</p>
                       <button
                         type="button"
                         onClick={() => setSelectedItem(item)}
-                        className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline pt-1"
+                        className="min-h-[2.75rem] sm:min-h-[2.25rem] text-xs font-medium text-blue-700 dark:text-blue-300 hover:underline pt-1"
                       >
                         Open Details &amp; Scan Matches
                       </button>
-                    </div>
+                    </article>
                   ))}
                 </div>
               )}
@@ -1138,13 +1265,13 @@ export default function App() {
 
         {/* VIEW 3: CLAIMS & HANDOFF */}
         {activeView === 'claims' && user && (
-          <div className="space-y-4">
+          <section aria-labelledby="claims-view-heading" className="space-y-4">
             <div>
-              <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                Pickup Claims &amp; Verification Codes
+              <h1 id="claims-view-heading" className="text-xl font-bold text-slate-900 dark:text-white">
+                {t.claimsHeading}
               </h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Present your 6-character code at pickup, or enter a claimant's code to confirm item handoff.
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {t.claimsSubheading}
               </p>
             </div>
             <ClaimsView
@@ -1153,18 +1280,18 @@ export default function App() {
               isAdmin={isAdmin}
               onStatusBanner={setStatusBanner}
             />
-          </div>
+          </section>
         )}
 
         {/* VIEW 4: ALERTS & EMAIL NOTIFICATIONS */}
         {activeView === 'alerts' && user && (
-          <div className="space-y-4">
+          <section aria-labelledby="alerts-view-heading" className="space-y-4">
             <div>
-              <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                Alerts &amp; Email Preferences
+              <h1 id="alerts-view-heading" className="text-xl font-bold text-slate-900 dark:text-white">
+                {t.alertsHeading}
               </h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Review automated email notifications for new items, smart matches, pickup updates, and campus announcements.
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {t.alertsSubheading}
               </p>
             </div>
             <AlertsView
@@ -1174,7 +1301,7 @@ export default function App() {
               onProfileUpdated={setProfile}
               onStatusBanner={setStatusBanner}
             />
-          </div>
+          </section>
         )}
 
         {/* VIEW 5: ADMIN DASHBOARD */}
@@ -1192,16 +1319,24 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-white/60 dark:border-white/10 bg-white/50 dark:bg-slate-950/50 backdrop-blur-xl mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <span>CampusFind — School Lost &amp; Found Recovery Portal</span>
-          <span>Main Office Pickup Hours: Mon–Fri 7:30 AM – 4:15 PM · Keyboard Voice Shortcut: Alt + V</span>
+      <footer
+        role="contentinfo"
+        className="border-t border-white/70 dark:border-white/15 bg-white/75 dark:bg-slate-950/75 backdrop-blur-xl mt-12"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4 text-xs text-slate-600 dark:text-slate-300">
+          <span>{t.footerBrand}</span>
+          <span>{t.footerHours}</span>
         </div>
       </footer>
 
       {/* Auth / Email Verification Modal */}
       {showAuthModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowAuthModal(false);
+          }}
+        >
           <AuthPanel
             currentUser={user}
             onClose={() => setShowAuthModal(false)}
