@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Verified student or administrator account profile and notification preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "gradeOrDept": { "type": "string", "maxLength": 60 },
+        "notifyNewItems": { "type": "boolean" },
+        "notifyMatches": { "type": "boolean" },
+        "notifyAnnouncements": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "notifyNewItems", "notifyMatches", "notifyAnnouncements", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authoritative administrator roster entry keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "addedAt"]
+    },
+    "CampusItem": {
+      "title": "CampusItem",
+      "description": "Public campus lost or found item record without PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["lost", "found"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Electronics", "Apparel", "Bags & Books", "Keys & IDs", "Bottles & Gear", "Other"] },
+        "color": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "brand": { "type": "string", "maxLength": 60 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "dateOccurred": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "identifyingDetails": { "type": "string", "maxLength": 400 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "matched", "claim_pending", "returned"] },
+        "visibility": { "type": "string", "enum": ["campus"] },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "matchedItemIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "title", "category", "color", "location", "dateOccurred", "description", "status", "visibility", "reporterId", "reporterName", "matchedItemIds", "createdAt", "updatedAt"]
+    },
+    "ItemPrivateContact": {
+      "title": "ItemPrivateContact",
+      "description": "Isolated PII contact record for an item reporter.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterEmail", "createdAt"]
+    },
+    "ItemMatch": {
+      "title": "ItemMatch",
+      "description": "Automated similarity match between a lost item and a found item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "foundItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "foundOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "foundTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "score": { "type": "number" },
+        "reasons": { "type": "array" },
+        "status": { "type": "string", "enum": ["suggested", "confirmed", "dismissed"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "lostItemId", "foundItemId", "lostOwnerId", "foundOwnerId", "lostTitle", "foundTitle", "score", "reasons", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ClaimRequest": {
+      "title": "ClaimRequest",
+      "description": "Pickup claim with scheduled time slot and verification code for handoff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pairedLostItemId": { "type": "string", "maxLength": 128 },
+        "itemTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "claimantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "claimantName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "finderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pickupLocation": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "pickupDate": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "pickupSlot": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "ownershipNote": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "verificationCode": { "type": "string", "minLength": 6, "maxLength": 12, "pattern": "^[A-Z0-9]+$" },
+        "status": { "type": "string", "enum": ["pending_pickup", "handed_off", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "itemId", "itemTitle", "claimantId", "claimantName", "finderId", "pickupLocation", "pickupDate", "pickupSlot", "ownershipNote", "verificationCode", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationLog": {
+      "title": "NotificationLog",
+      "description": "Dispatched email and in-app notification for items, matches, claims, and announcements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientEmail": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["new_item", "match_found", "claim_created", "status_update", "announcement"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "relatedItemId": { "type": "string", "maxLength": 128 },
+        "deliveryChannel": { "type": "string", "enum": ["email_and_inapp", "inapp_logged"] },
+        "emailSent": { "type": "boolean" },
+        "read": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientId", "type", "subject", "message", "deliveryChannel", "emailSent", "read", "createdBy", "createdAt"]
+    },
+    "CampusAnnouncement": {
+      "title": "CampusAnnouncement",
+      "description": "Administrator campus-wide lost and found announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "priority": { "type": "string", "enum": ["normal", "urgent"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "body", "priority", "authorId", "authorName", "createdAt"]
+    },
+    "SeedSentinel": {
+      "title": "SeedSentinel",
+      "description": "Tracks one-time initial catalog seeding completion.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seededAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededBy", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles and email notification preferences."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authoritative admin role records."
+    },
+    "/items/{itemId}": {
+      "schema": { "$ref": "#/entities/CampusItem" },
+      "description": "Public campus lost and found item listings."
+    },
+    "/items/{itemId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/ItemPrivateContact" },
+      "description": "Restricted PII contact info for item reporters."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/ItemMatch" },
+      "description": "Automated similarity matches between lost and found items."
+    },
+    "/claims/{claimId}": {
+      "schema": { "$ref": "#/entities/ClaimRequest" },
+      "description": "Scheduled pickup claims and handoff verification codes."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationLog" },
+      "description": "Email and in-app notification records."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/CampusAnnouncement" },
+      "description": "Admin campus-wide lost and found announcements."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedSentinel" },
+      "description": "Metadata sentinel documents."
+    }
+  }
+}
